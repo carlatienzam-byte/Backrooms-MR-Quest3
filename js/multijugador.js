@@ -7,8 +7,9 @@
    · Sala: index.html?sala=1DAM  (por defecto "backrooms-iescdb").
      Solo se ven los que estén en la MISMA sala.
    · Nombre: index.html?nombre=Carlos   ·  Desactivar: ?multi=0
-   · Se comparte: cabeza, manos, en qué mundo está cada uno y los
-     interruptores (sound-toggle / click-toggle) del mundo en que estáis.
+   · Se comparte: cabeza, manos, en qué mundo está cada uno, los
+     interruptores (sound-toggle / click-toggle) del mundo en que estáis
+     y el sitio del Capitán Clark en el hub (campos k / kt de la pose).
    · EN EL AULA (realidad mixta) las posiciones se envían RELATIVAS A LA
      PUERTA: si todos colocáis la puerta desde la misma marca del suelo,
      mirando hacia el mismo sitio, los avatares coinciden con las personas.
@@ -70,7 +71,10 @@
       s: espacio, n: NOMBRE, c: COLOR,
       h: [r3(p.x), r3(p.y), r3(p.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)],
       l: l ? [r3(l.x), r3(l.y), r3(l.z)] : 0,
-      r: r ? [r3(r.x), r3(r.y), r3(r.z)] : 0
+      r: r ? [r3(r.x), r3(r.y), r3(r.z)] : 0,
+      // sitio del Capitán Clark en el hub y cuándo se sorteó (index.html, capitan-aleatorio)
+      k: window.CAPITAN ? CAPITAN.sitio : -1,
+      kt: window.CAPITAN ? CAPITAN.kt : 0
     };
   }
 

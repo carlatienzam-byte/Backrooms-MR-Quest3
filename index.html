@@ -271,6 +271,89 @@ AFRAME.registerComponent('portal-energy', {
 });
 
 /* =========================
+   🎲 CAPITAN-ALEATORIO (con multiusuario)
+   El grupo de los cinco Capitán Clark (con su luz) aparece en uno de
+   varios sitios del hub elegido al azar: al cargar y cada vez que se
+   entra en el hub (World 1), sin repetir el sitio anterior.
+   MULTIUSUARIO: el sitio viaja en la pose de cada casco (campos k y kt
+   en js/multijugador.js), así todos los que estén a la vez en el hub ven
+   al capitán en el mismo sitio:
+     · Al entrar en el hub, si ya hay alguien dentro, adoptas su sitio.
+       Si no hay nadie, se sortea uno nuevo.
+     · Si dos entran a la vez con sitios distintos, gana el sorteo más
+       antiguo (kt menor), y todos acaban viendo el mismo.
+   Sitios calculados sobre backrooms_vr.glb (escala 1.25): pasillo libre
+   de al menos 7 m con 0,9 m a cada lado, alcanzable a pie, a más de 5 m
+   de los portales y a más de 4 m de los puntos de aparición. rotY gira
+   el grupo entero (0 = la fila cae hacia -Z, como en el sitio original).
+========================= */
+const sitiosCapitan = [
+  { x: -23.846, z: 18.235, rotY: 0 },    // sitio original
+  { x: -7.0,  z: 5.7,  rotY: 90 },       // pasillo de la salida
+  { x: -37.0, z: 2.7,  rotY: 180 },
+  { x: -45.0, z: 9.2,  rotY: 0 },
+  { x: -44.5, z: -4.3, rotY: -90 },
+  { x: -57.0, z: 16.7, rotY: 90 },
+  { x: -65.0, z: 6.7,  rotY: 180 },
+  { x: -73.0, z: 13.2, rotY: 0 },
+  { x: -85.0, z: -3.8, rotY: 180 }
+];
+AFRAME.registerComponent('capitan-aleatorio', {
+  init: function () {
+    // Estado compartido con js/multijugador.js (se envía en la pose)
+    window.CAPITAN = { sitio: -1, kt: 0 };
+    this.sortear();
+    this.alCambiarMundo = (e) => {
+      if (e.detail && e.detail.mundo === '#world_1') this.alEntrarEnHub();
+    };
+    this.el.sceneEl.addEventListener('mundo-cambiado', this.alCambiarMundo);
+    // Cada segundo: si hay alguien en el hub con un sorteo más antiguo, se adopta
+    this.reloj = setInterval(() => this.sincronizar(), 1000);
+  },
+  remove: function () {
+    this.el.sceneEl.removeEventListener('mundo-cambiado', this.alCambiarMundo);
+    clearInterval(this.reloj);
+  },
+  // Pares que están ahora mismo en el hub y ya mandan su sitio
+  paresEnHub: function () {
+    if (!window.RED || !RED.pares) return [];
+    return Object.values(RED.pares)
+      .map((p) => p.datos)
+      .filter((d) => d && d.s === '#world_1' && typeof d.k === 'number' && d.k >= 0 && d.k < sitiosCapitan.length);
+  },
+  alEntrarEnHub: function () {
+    const otros = this.paresEnHub();
+    if (otros.length) {
+      const mas_antiguo = otros.reduce((a, b) => (b.kt < a.kt ? b : a));
+      this.aplicar(mas_antiguo.k, mas_antiguo.kt);
+    } else {
+      this.sortear();
+    }
+  },
+  sincronizar: function () {
+    if (!window.MR || MR.mundoActual !== '#world_1') return;
+    this.paresEnHub().forEach((d) => {
+      if (d.k !== CAPITAN.sitio && d.kt < CAPITAN.kt) this.aplicar(d.k, d.kt);
+    });
+  },
+  sortear: function () {
+    let i;
+    do { i = Math.floor(Math.random() * sitiosCapitan.length); }
+    while (sitiosCapitan.length > 1 && i === CAPITAN.sitio);
+    this.aplicar(i, Date.now());
+  },
+  aplicar: function (i, kt) {
+    CAPITAN.sitio = i;
+    CAPITAN.kt = kt;
+    const s = sitiosCapitan[i];
+    this.el.object3D.position.set(s.x, 0, s.z);
+    this.el.object3D.rotation.set(0, THREE.MathUtils.degToRad(s.rotY), 0);
+    this.el.object3D.updateMatrixWorld(true);
+    console.log('[capitan-aleatorio] sitio', i, s);
+  }
+});
+
+/* =========================
    🏷️ CANVAS-LABEL
    El componente "text" de A-Frame carga su fuente desde cdn.aframe.io por
    red — y esa petición se estaba perdiendo (probablemente interceptada por
@@ -634,11 +717,17 @@ document.addEventListener('DOMContentLoaded', () => {
     <a-gltf-model src="backrooms_vr.glb"
                   scale="1.25 1.25 1.25"></a-gltf-model>
 
- <a-gltf-model id="cap1" src="captain_clark.glb" scale="3 3 3" gltf-model="captain_clark.glb" position="-23.846 1.31352 18.23469" rotation="0 90 0"></a-gltf-model>
- <a-gltf-model id="cap2" src="captain_clark.glb" scale="3 3 3" gltf-model="captain_clark.glb" position="-23.846 1.2204 16.72182" rotation="0 90 -20"></a-gltf-model>
- <a-gltf-model id="cap3" src="captain_clark.glb" scale="3 3 3" gltf-model="captain_clark.glb" position="-23.846 0.93728 14.99164" rotation="0 90 -40"></a-gltf-model>
- <a-gltf-model id="cap4" src="captain_clark.glb" scale="3 3 3" gltf-model="captain_clark.glb" position="-23.846 0.54345 13.63034" rotation="0 90 -50"></a-gltf-model>
- <a-gltf-model id="cap5" src="captain_clark.glb" scale="3 3 3" gltf-model="captain_clark.glb" position="-23.846 0.22743 11.68413" rotation="0 90 -60"></a-gltf-model>
+    <!-- 🎲 CAPITÁN CLARK: el grupo entero se recoloca al azar en el hub
+         (componente capitan-aleatorio, sincronizado entre cascos). Las
+         posiciones de los cinco son relativas al grupo; la luz va con ellos. -->
+    <a-entity id="grupoCapitan" capitan-aleatorio>
+      <a-gltf-model id="cap1" src="captain_clark.glb" scale="3 3 3" position="0 1.31352 0" rotation="0 90 0"></a-gltf-model>
+      <a-gltf-model id="cap2" src="captain_clark.glb" scale="3 3 3" position="0 1.2204 -1.51287" rotation="0 90 -20"></a-gltf-model>
+      <a-gltf-model id="cap3" src="captain_clark.glb" scale="3 3 3" position="0 0.93728 -3.24305" rotation="0 90 -40"></a-gltf-model>
+      <a-gltf-model id="cap4" src="captain_clark.glb" scale="3 3 3" position="0 0.54345 -4.60435" rotation="0 90 -50"></a-gltf-model>
+      <a-gltf-model id="cap5" src="captain_clark.glb" scale="3 3 3" position="0 0.22743 -6.55056" rotation="0 90 -60"></a-gltf-model>
+      <a-light type="point" color="#ffdca8" intensity="0.7" distance="60" position="0.046 5 -3.235"></a-light>
+    </a-entity>
 
     <a-plane rotation="-90 0 0"
              width="50" height="50"
@@ -652,7 +741,7 @@ document.addEventListener('DOMContentLoaded', () => {
          escena, los materiales estándar de un glTF no reciben nada de luz. -->
     <a-light type="ambient" color="#fff3e0" intensity="0.6"></a-light>
     <a-light type="directional" color="#ffffff" intensity="0.8" position="10 15 5"></a-light>
-    <a-light type="point" color="#ffdca8" intensity="0.7" distance="60" position="-23.8 5 15"></a-light>
+    <!-- (la luz puntual del Capitán Clark va ahora dentro de #grupoCapitan) -->
 
     <!-- 🚪 PUERTA AL AULA (solo realidad mixta): está justo detrás del punto
          de aparición. El hueco deja ver tu aula real (passthrough).

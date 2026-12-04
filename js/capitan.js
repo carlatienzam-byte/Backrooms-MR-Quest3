@@ -29,7 +29,7 @@
 
   window.CLARK_CFG = {
     modelo: 'models/capitan.glb?v=1',   // Capitán Clark con esqueleto y la cojera ya incorporada
-    escala: 1.85,                  // altura deseada (m); se ajusta sola al modelo
+    escala: 3.0,                   // altura (m): como los Capitán Clark de antes (un gigante; el techo está a ~3,2 m)
     giro: 0,                       // grados para que mire hacia delante: el modelo antiguo miraba a +X (-90);
                                    // un personaje de Meshy/Mixamo mira a +Z (poner 0)
     animQuieto: 'idle', animAndar: 'Limping', animCorrer: '',   // nombres (o parte) de las animaciones
@@ -39,7 +39,7 @@
     ramo: 'models/ramo.glb',       // GLB del ramo (null = provisional)
     alturaRamo: 1.2,
     velAndar: 0.8, velCorrer: 2.0, // m/s (cojea: algo más lento)
-    vision: 20, alcance: 0.75,
+    vision: 20, alcance: 1.1,      // con su tamaño, te alcanza un poco antes
     gracia: 20000, aviso: 1500, reaparicion: 60000,
     distAparicion: 22
   };
@@ -651,7 +651,8 @@
           const c = clark.pos, n = Math.ceil(paso.length() / 0.1);
           for (let s = 0; s <= n && !fin; s++) {
             const q = a.clone().lerp(b, s / n);
-            if (q.y > -0.1 && q.y < 1.95 && Math.hypot(q.x - c.x, q.z - c.z) < 0.45) { fin = true; clark.convertir(false); }
+            const radio = 0.45 * CLARK_CFG.escala / 1.85;   // la zona de impacto crece con él
+            if (q.y > -0.1 && q.y < CLARK_CFG.escala + 0.1 && Math.hypot(q.x - c.x, q.z - c.z) < radio) { fin = true; clark.convertir(false); }
           }
         }
         // ¿Choca con una pared o se sale?

@@ -1,0 +1,627 @@
+/* ════════════════════════════════════════════════════════════════════
+   BACKROOMS · CAPITÁN CLARK PERSEGUIDOR + PISTOLA DE FLORES (hub)
+   ────────────────────────────────────────────────────────────────────
+   · Un único Capitán Clark deambula por el hub. Si te VE (≤ 20 m y sin
+     paredes entre medias) suenan sus pasos y, 1,5 s después, te persigue
+     esquivando paredes (mapa js/navgrid.js + búsqueda de caminos A*).
+   · Si te alcanza: fundido rojo, susto y vuelves al punto de inicio.
+   · Margen: 20 s sin perseguirte al entrar en el hub o tras pillarte;
+     nunca aparece cerca de nadie ni a la vista.
+   · La PISTOLA flota en el pasillo de salida. Al pasar por encima se
+     coge. Disparo:
+       ✋ manos  → «pistola con los dedos» y bajar el pulgar sobre el índice
+       🎮 mandos → gatillo derecho
+       🖱️ escritorio → clic o tecla F
+     Si el proyectil le da, el capitán se convierte en un ramo de flores
+     y reaparece a los 60 s en otro sitio.
+   · Multiusuario: un solo casco (el de identificador menor que esté en el
+     hub) mueve al capitán y se lo envía a los demás.
+   · Desactivar: interruptor en la pantalla ENTRAR o ?clark=0.
+
+   MODELOS (se cambian aquí, sin tocar nada más):
+     CLARK_CFG.modelo  → GLB del capitán (con «idle»/«walk» si los tiene)
+     CLARK_CFG.ramo    → GLB del ramo de flores (null = ramo provisional)
+     PISTOLA_CFG.modelo→ GLB de la pistola (null = pistola provisional)
+   ════════════════════════════════════════════════════════════════════ */
+(function () {
+  if (!window.AFRAME || !window.THREE) return;
+  const V3 = THREE.Vector3;
+
+  window.CLARK_CFG = {
+    modelo: 'captain_clark.glb',   // provisional: el modelo estático de siempre
+    escala: 1.85,                  // altura deseada (m); se ajusta sola al modelo
+    giro: 90,                      // grados para que mire hacia delante
+    animQuieto: 'idle', animAndar: 'walk', animCorrer: '',   // nombres (o parte) de las animaciones
+    ramo: null,                    // GLB del ramo (null = provisional)
+    velAndar: 0.9, velCorrer: 2.3, // m/s
+    vision: 20, alcance: 0.75,
+    gracia: 20000, aviso: 1500, reaparicion: 60000,
+    distAparicion: 22
+  };
+  window.PISTOLA_CFG = {
+    modelo: null,                  // GLB de la pistola (null = provisional)
+    escala: 1, giro: [0, 0, 0],    // ajuste del GLB dentro de la mano
+    sitio: { x: -4.5, z: 6.4 },    // pasillo de salida del hub
+    velocidad: 22, alcance: 40, cadencia: 350
+  };
+
+  const params = new URLSearchParams(location.search);
+  const ajustes = () => window.AJUSTES || {};
+  const clarkActivo = () => params.get('clark') !== '0' && ajustes().clark !== false;
+
+  /* ═════════════ MAPA DE NAVEGACIÓN ═════════════ */
+  const NAV = window.NAV = {};
+  (function cargarMapa() {
+    const g = window.NAVGRID; if (!g) { console.warn('[clark] falta js/navgrid.js'); return; }
+    const des = (b64) => {
+      const bin = atob(b64), n = g.ancho * g.alto, out = new Uint8Array(n);
+      for (let i = 0; i < n; i++) out[i] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+      return out;
+    };
+    Object.assign(NAV, { x0: g.x0, z0: g.z0, c: g.celda, W: g.ancho, H: g.alto, anda: des(g.anda), libre: des(g.libre) });
+  })();
+  NAV.celda = (x, z) => [Math.floor((x - NAV.x0) / NAV.c), Math.floor((z - NAV.z0) / NAV.c)];
+  NAV.centro = (i, j) => [NAV.x0 + (i + 0.5) * NAV.c, NAV.z0 + (j + 0.5) * NAV.c];
+  NAV.ok = (capa, i, j) => i >= 0 && j >= 0 && i < NAV.W && j < NAV.H && capa[j * NAV.W + i] === 1;
+  NAV.andable = (x, z) => { const [i, j] = NAV.celda(x, z); return NAV.ok(NAV.anda, i, j); };
+  NAV.libreEn = (x, z) => { const [i, j] = NAV.celda(x, z); return NAV.ok(NAV.libre, i, j); };
+  // ¿Hay línea recta sin paredes? (recorre las celdas en pasos de media celda)
+  NAV.linea = function (ax, az, bx, bz, capa) {
+    capa = capa || NAV.libre;
+    const d = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(d / (NAV.c * 0.5)));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, [i, j] = NAV.celda(ax + (bx - ax) * t, az + (bz - az) * t);
+      if (!NAV.ok(capa, i, j)) return false;
+    }
+    return true;
+  };
+  // Celda andable más cercana (por si el destino cae junto a una pared)
+  NAV.cercana = function (i, j) {
+    if (NAV.ok(NAV.anda, i, j)) return [i, j];
+    for (let r = 1; r < 10; r++)
+      for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++)
+        if (Math.max(Math.abs(di), Math.abs(dj)) === r && NAV.ok(NAV.anda, i + di, j + dj)) return [i + di, j + dj];
+    return null;
+  };
+  // A* en 8 direcciones, sin cortar esquinas. Devuelve puntos [x,z] ya suavizados.
+  NAV.camino = function (ax, az, bx, bz) {
+    if (!NAV.anda) return null;
+    let a = NAV.cercana(...NAV.celda(ax, az)), b = NAV.cercana(...NAV.celda(bx, bz));
+    if (!a || !b) return null;
+    const W = NAV.W, N = W * NAV.H, ini = a[1] * W + a[0], fin = b[1] * W + b[0];
+    const g = new Float32Array(N).fill(Infinity), de = new Int32Array(N).fill(-1), cerrado = new Uint8Array(N);
+    const heap = [], push = (k, f) => { heap.push([f, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top[1]; };
+    const h = (k) => { const dx = Math.abs((k % W) - b[0]), dz = Math.abs(((k / W) | 0) - b[1]); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    g[ini] = 0; push(ini, h(ini));
+    let pasos = 0;
+    while (heap.length && pasos++ < 60000) {
+      const k = pop(); if (cerrado[k]) continue; cerrado[k] = 1;
+      if (k === fin) break;
+      const i = k % W, j = (k / W) | 0;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        if (!di && !dj) continue;
+        const ni = i + di, nj = j + dj;
+        if (!NAV.ok(NAV.anda, ni, nj)) continue;
+        if (di && dj && (!NAV.ok(NAV.anda, i + di, j) || !NAV.ok(NAV.anda, i, j + dj))) continue;
+        const nk = nj * W + ni, ng = g[k] + (di && dj ? 1.414 : 1);
+        if (ng < g[nk]) { g[nk] = ng; de[nk] = k; push(nk, ng + h(nk)); }
+      }
+    }
+    if (de[fin] === -1 && fin !== ini) return null;
+    const celdas = []; for (let k = fin; k !== -1; k = de[k]) celdas.push(NAV.centro(k % W, (k / W) | 0));
+    celdas.reverse();
+    // suavizado: saltarse puntos mientras haya línea recta andable
+    const out = []; let cur = [ax, az], idx = 0;
+    while (idx < celdas.length - 1) {
+      let lejos = idx + 1;
+      for (let m = celdas.length - 1; m > idx + 1; m--) if (NAV.linea(cur[0], cur[1], celdas[m][0], celdas[m][1], NAV.anda)) { lejos = m; break; }
+      out.push(celdas[lejos]); cur = celdas[lejos]; idx = lejos;
+    }
+    if (!out.length) out.push([bx, bz]);
+    return out;
+  };
+  NAV.aleatoria = function () {
+    for (let n = 0; n < 500; n++) {
+      const i = (Math.random() * NAV.W) | 0, j = (Math.random() * NAV.H) | 0;
+      if (NAV.ok(NAV.anda, i, j)) return NAV.centro(i, j);
+    }
+    return [-23.8, 15];
+  };
+
+  /* ═════════════ SONIDOS ═════════════ */
+  const SFX = {};
+  ['susto', 'disparo', 'flores', 'recoger', 'impacto'].forEach((n) => { SFX[n] = 'audio/clark/' + n + '.mp3'; });
+  function sonar(n, vol) { try { const a = new Audio(SFX[n]); a.volume = vol || 0.9; a.play().catch(() => {}); } catch (e) {} }
+
+  /* ═════════════ JUGADORES (yo + los demás en el hub) ═════════════ */
+  const YO = { inmuneHasta: 0 };
+  window.CLARK_YO = YO;
+  function enHub() { return window.MR && MR.mundoActual === '#world_1' && MR.estado !== 'aula'; }
+  function objetivos() {
+    const lista = [];
+    const ahora = Date.now();
+    if (enHub() && clarkActivo() && ahora > YO.inmuneHasta) {
+      const h = MR.cabeza(); lista.push({ id: RED_ID(), x: h.x, z: h.z, yo: true });
+    }
+    if (window.RED && RED.pares) Object.values(RED.pares).forEach((p) => {
+      const d = p.datos;
+      if (d && d.s === '#world_1' && !d.ck && d.id && performance.now() - p.ultimo < 4000)
+        lista.push({ id: d.id, x: d.h[0], z: d.h[2], yo: false });
+    });
+    return lista;
+  }
+  const RED_ID = () => (window.RED && RED.miId) || 'solo';
+  // ¿Me toca mover al capitán? (el identificador menor de los que están en el hub)
+  function soyAutoridad() {
+    if (!enHub()) return false;
+    let min = RED_ID();
+    if (window.RED && RED.pares) Object.values(RED.pares).forEach((p) => {
+      const d = p.datos;
+      if (d && d.s === '#world_1' && d.id && performance.now() - p.ultimo < 4000 && d.id < min) min = d.id;
+    });
+    return min === RED_ID();
+  }
+
+  /* ═════════════ VELO ROJO DEL SUSTO ═════════════ */
+  let veloRojo = null;
+  function susto() {
+    const cam = document.querySelector('#camara'); const co = cam && (cam.getObject3D('camera') || cam.object3D);
+    if (!co) return;
+    if (!veloRojo) {
+      veloRojo = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0xaa0000, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+      veloRojo.position.set(0, 0, -0.24); veloRojo.renderOrder = 9998; veloRojo.frustumCulled = false; co.add(veloRojo);
+    }
+    sonar('susto', 1);
+    const t0 = performance.now();
+    const anim = () => {
+      const t = performance.now() - t0;
+      veloRojo.material.opacity = t < 250 ? t / 250 * 0.85 : t < 1100 ? 0.85 : Math.max(0, 0.85 - (t - 1100) / 700);
+      veloRojo.visible = veloRojo.material.opacity > 0.01;
+      if (t < 1900) requestAnimationFrame(anim);
+    };
+    anim();
+    YO.inmuneHasta = Date.now() + CLARK_CFG.gracia;
+    setTimeout(() => { if (typeof goWorld === 'function') goWorld('#world_1'); }, 900);
+  }
+
+  /* ═════════════ COMPONENTE: CAPITÁN PERSEGUIDOR ═════════════ */
+  AFRAME.registerComponent('capitan-perseguidor', {
+    init: function () {
+      const el = this.el, cfg = CLARK_CFG;
+      this.estado = 'espera';           // espera · deambula · aviso · persigue · busca · flores
+      this.tEstado = performance.now();
+      this.tReaparece = performance.now() + 4000;
+      this.pos = new V3(0, 0, 0); this.yaw = 0;
+      this.camino = null; this.tCamino = 0; this.objetivo = null; this.ultimoVisto = null;
+      this.tEnvio = 0; this.remoto = null;
+      el.setAttribute('sin-colision', '');
+      el.object3D.visible = false;
+      // Modelo (un contenedor gira y escala; el GLB va dentro)
+      this.cuerpo = document.createElement('a-entity');
+      this.cuerpo.setAttribute('gltf-model', cfg.modelo);
+      this.cuerpo.setAttribute('rotation', `0 ${cfg.giro} 0`);
+      el.appendChild(this.cuerpo);
+      this.cuerpo.addEventListener('model-loaded', () => this.ajustarModelo());
+      // Pasos (sonido posicional en bucle)
+      el.setAttribute('sound__pasos', 'src: url(audio/clark/pasos.mp3); loop: true; volume: 2.2; refDistance: 2; rolloffFactor: 1.4; poolSize: 1');
+      // Ramo
+      this.ramo = document.createElement('a-entity');
+      this.ramo.setAttribute('ramo-flores', '');
+      this.ramo.object3D.visible = false;
+      document.querySelector('#world_1').appendChild(this.ramo);   // fuera del capitán: se queda donde cayó
+      window.CLARK = this;
+      // Al entrar en el hub: margen de 20 s
+      this.alCambiar = (e) => { if (e.detail && e.detail.mundo === '#world_1') YO.inmuneHasta = Date.now() + cfg.gracia; };
+      el.sceneEl.addEventListener('mundo-cambiado', this.alCambiar);
+      YO.inmuneHasta = Date.now() + cfg.gracia;
+    },
+    remove: function () { this.el.sceneEl.removeEventListener('mundo-cambiado', this.alCambiar); },
+
+    ajustarModelo: function () {
+      const mesh = this.cuerpo.getObject3D('mesh'); if (!mesh) return;
+      mesh.position.set(0, 0, 0); mesh.scale.set(1, 1, 1); mesh.updateMatrixWorld(true);
+      const caja = new THREE.Box3().setFromObject(mesh), tam = caja.getSize(new V3());
+      const s = CLARK_CFG.escala / Math.max(0.01, tam.y);
+      mesh.scale.setScalar(s);
+      // pies en el suelo y centrado
+      const c = caja.getCenter(new V3());
+      mesh.position.set(-c.x * s, -caja.min.y * s, -c.z * s);
+      // Animaciones (si el GLB las trae)
+      this.clips = (mesh.animations || []).map((a) => a.name);
+      this.animActual = '';
+      this.ponerAnim('quieto');
+    },
+    buscarClip: function (clave) {
+      if (!this.clips || !this.clips.length || !clave) return null;
+      return this.clips.find((n) => n.toLowerCase().includes(clave.toLowerCase())) || null;
+    },
+    ponerAnim: function (tipo) {
+      const cfg = CLARK_CFG;
+      const nombre = tipo === 'correr' ? (this.buscarClip(cfg.animCorrer) || this.buscarClip(cfg.animAndar))
+        : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : this.buscarClip(cfg.animQuieto);
+      this.tipoAnim = tipo;
+      if (!nombre || nombre === this.animActual) return;
+      this.animActual = nombre;
+      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, crossFadeDuration: 0.3, timeScale: tipo === 'correr' ? 1.5 : 1 });
+    },
+
+    /* ── cambios de estado ── */
+    cambiar: function (e) {
+      if (this.estado === e) return;
+      this.estado = e; this.tEstado = performance.now();
+      const pasos = this.el.components.sound__pasos;
+      if (pasos) { if (e === 'aviso' || e === 'persigue' || e === 'busca') pasos.playSound(); else pasos.stopSound(); }
+      this.ponerAnim(e === 'persigue' ? 'correr' : (e === 'deambula' || e === 'busca') ? 'andar' : 'quieto');
+    },
+    aparecer: function (x, z) {
+      this.pos.set(x, 0, z); this.camino = null;
+      this.ramo.object3D.visible = false;
+      this.cambiar('deambula');
+    },
+    // Lo llama la pistola al acertar (y la red cuando acierta otro)
+    convertir: function (desdeRed) {
+      if (this.estado === 'flores' || this.estado === 'espera') return;
+      this.cambiar('flores');
+      this.tReaparece = performance.now() + CLARK_CFG.reaparicion;
+      this.ramo.components['ramo-flores'].brotar(this.pos.x, this.pos.z);
+      sonar('flores', 0.9);
+      if (!desdeRed && window.RED) RED.emitir({ t: 'clark-flores' });
+    },
+
+    /* ── simulación (solo la autoridad) ── */
+    elegirAparicion: function (objs) {
+      const cand = (typeof sitiosCapitan !== 'undefined' ? sitiosCapitan.map((s) => [s.x, s.z]) : []);
+      for (let n = 0; n < 40; n++) cand.push(NAV.aleatoria());
+      cand.sort(() => Math.random() - 0.5);
+      for (const [x, z] of cand) {
+        if (!NAV.andable(x, z)) continue;
+        const lejos = objs.every((o) => Math.hypot(o.x - x, o.z - z) > CLARK_CFG.distAparicion && !NAV.linea(x, z, o.x, o.z));
+        if (lejos) return [x, z];
+      }
+      return null;
+    },
+    verA: function (objs) {
+      let mejor = null, dmin = Infinity;
+      objs.forEach((o) => {
+        const d = Math.hypot(o.x - this.pos.x, o.z - this.pos.z);
+        if (d < CLARK_CFG.vision && d < dmin && NAV.linea(this.pos.x, this.pos.z, o.x, o.z)) { mejor = o; dmin = d; }
+      });
+      return mejor;
+    },
+    irHacia: function (x, z, vel, dt, ahora) {
+      if (!this.camino || ahora - this.tCamino > 500) { this.camino = NAV.camino(this.pos.x, this.pos.z, x, z); this.tCamino = ahora; }
+      if (!this.camino || !this.camino.length) return true;
+      const [wx, wz] = this.camino[0];
+      const dx = wx - this.pos.x, dz = wz - this.pos.z, d = Math.hypot(dx, dz);
+      if (d < 0.15) { this.camino.shift(); return !this.camino.length; }
+      const paso = Math.min(d, vel * dt);
+      this.pos.x += dx / d * paso; this.pos.z += dz / d * paso;
+      const objetivoYaw = Math.atan2(dx, dz);
+      let dy = objetivoYaw - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      this.yaw += dy * Math.min(1, dt * 8);
+      return false;
+    },
+    simular: function (dt, ahora) {
+      const cfg = CLARK_CFG, objs = objetivos();
+      switch (this.estado) {
+        case 'espera':
+        case 'flores':
+          if (ahora > this.tReaparece && objs.length) {
+            const p = this.elegirAparicion(objs);
+            if (p) this.aparecer(p[0], p[1]); else this.tReaparece = ahora + 3000;
+          }
+          return;
+        case 'deambula': {
+          const v = this.verA(objs);
+          if (v) { this.objetivo = v.id; this.ultimoVisto = [v.x, v.z]; this.camino = null; return this.cambiar('aviso'); }
+          if (!this.destino || this.irHacia(this.destino[0], this.destino[1], cfg.velAndar, dt, ahora) || ahora - this.tEstado > 25000) {
+            this.destino = NAV.aleatoria(); this.camino = null; this.tEstado = ahora;
+          }
+          return;
+        }
+        case 'aviso': {   // se oyen los pasos; aún no corre
+          const v = this.verA(objs); if (v) this.ultimoVisto = [v.x, v.z];
+          const o = this.ultimoVisto; if (o) this.yaw = Math.atan2(o[0] - this.pos.x, o[1] - this.pos.z);
+          if (ahora - this.tEstado > cfg.aviso) this.cambiar(v ? 'persigue' : 'deambula');
+          return;
+        }
+        case 'persigue': {
+          const v = this.verA(objs);
+          if (!v) { this.camino = null; return this.cambiar('busca'); }
+          if (v.id !== this.objetivo) { this.objetivo = v.id; this.camino = null; }
+          this.ultimoVisto = [v.x, v.z];
+          this.irHacia(v.x, v.z, cfg.velCorrer, dt, ahora);
+          if (Math.hypot(v.x - this.pos.x, v.z - this.pos.z) < cfg.alcance) this.pillar(v);
+          return;
+        }
+        case 'busca': {
+          const v = this.verA(objs);
+          if (v) { this.objetivo = v.id; this.camino = null; return this.cambiar('persigue'); }
+          const o = this.ultimoVisto;
+          if (!o || this.irHacia(o[0], o[1], cfg.velAndar * 1.4, dt, ahora) || ahora - this.tEstado > 8000) this.cambiar('deambula');
+          return;
+        }
+      }
+    },
+    pillar: function (v) {
+      this.cambiar('deambula'); this.destino = NAV.aleatoria(); this.camino = null;
+      if (v.yo) susto();
+      else if (window.RED) RED.emitir({ t: 'clark-pilla', id: v.id });
+    },
+
+    /* ── red ── */
+    recibir: function (d) {
+      if (d.t === 'clark-flores') return this.convertir(true);
+      if (d.t === 'clark-pilla') { if (d.id === RED_ID() && enHub()) susto(); return; }
+      if (d.t === 'clark' && !soyAutoridad()) this.remoto = d;
+    },
+    enviar: function (ahora) {
+      if (!window.RED || !RED.numero || !RED.numero() || ahora - this.tEnvio < 100) return;
+      this.tEnvio = ahora;
+      RED.emitir({ t: 'clark', e: this.estado, x: +this.pos.x.toFixed(2), z: +this.pos.z.toFixed(2), y: +this.yaw.toFixed(2),
+        r: Math.max(0, Math.round(this.tReaparece - ahora)) });
+    },
+    aplicarRemoto: function (dt) {
+      const d = this.remoto; if (!d) return;
+      if (d.e === 'flores' && this.estado !== 'flores') this.convertir(true);
+      if (d.e !== 'flores' && this.estado !== d.e) { if (this.estado === 'flores' || this.estado === 'espera') this.pos.set(d.x, 0, d.z); this.cambiar(d.e); }
+      this.tReaparece = performance.now() + d.r;
+      const k = Math.min(1, dt * 8);
+      this.pos.x += (d.x - this.pos.x) * k; this.pos.z += (d.z - this.pos.z) * k;
+      let dy = d.y - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.yaw += dy * k;
+    },
+
+    tick: function (t, dtMs) {
+      const dt = Math.min(0.1, (dtMs || 16) / 1000), ahora = performance.now();
+      const activo = clarkActivo() && NAV.anda;
+      if (!activo) { this.el.object3D.visible = false; const p = this.el.components.sound__pasos; if (p && p.isPlaying) p.stopSound(); return; }
+      if (soyAutoridad()) { this.simular(dt, ahora); this.enviar(ahora); }
+      else this.aplicarRemoto(dt);
+      // dibujar
+      const vivo = this.estado !== 'espera' && this.estado !== 'flores';
+      this.el.object3D.visible = vivo;
+      this.el.object3D.position.set(this.pos.x, -0.12, this.pos.z);
+      this.el.object3D.rotation.set(0, this.yaw, 0);
+      // balanceo de andar si el modelo no tiene animaciones
+      if (this.cuerpo.object3D && (!this.clips || !this.clips.length)) {
+        const mov = this.tipoAnim === 'correr' ? 1 : this.tipoAnim === 'andar' ? 0.5 : 0;
+        const f = t / 1000 * (mov ? 7 * mov + 3 : 1.2);
+        this.cuerpo.object3D.position.y = mov ? Math.abs(Math.sin(f)) * 0.06 * mov : Math.sin(f) * 0.01;
+        this.cuerpo.object3D.rotation.z = mov ? Math.sin(f) * 0.06 * mov : 0;
+      }
+    }
+  });
+
+  /* ═════════════ RAMO DE FLORES (provisional o GLB) ═════════════ */
+  AFRAME.registerComponent('ramo-flores', {
+    init: function () {
+      const el = this.el;
+      el.setAttribute('sin-colision', '');
+      if (CLARK_CFG.ramo) {
+        el.innerHTML = `<a-entity gltf-model="${CLARK_CFG.ramo}"></a-entity>`;
+        el.firstChild.addEventListener('model-loaded', (e) => {
+          const m = e.detail.model, caja = new THREE.Box3().setFromObject(m), tam = caja.getSize(new V3());
+          const s = 1.1 / Math.max(0.01, tam.y); m.scale.setScalar(s);
+          m.position.y = -caja.min.y * s;
+        });
+      } else {
+        // Ramo provisional: cucurucho + flores de colores + hojas (a escala de persona)
+        const col = ['#ff5c8a', '#ffd23f', '#ff8c42', '#c46bff', '#ff4d4d', '#7dd3fc', '#ffffff'];
+        let h = '<a-cone position="0 0.35 0" radius-bottom="0.06" radius-top="0.3" height="0.7" material="color: #f3e9d2; side: double"></a-cone>';
+        for (let k = 0; k < 9; k++) {
+          const a = k / 9 * Math.PI * 2, r = k ? 0.17 : 0;
+          const x = Math.cos(a) * r, z = Math.sin(a) * r, y = 0.78 + (k ? Math.random() * 0.1 : 0.14);
+          h += `<a-sphere position="${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}" radius="${(0.09 + Math.random() * 0.03).toFixed(2)}" segments-width="10" segments-height="8" material="color: ${col[k % col.length]}; roughness: 0.6"></a-sphere>`;
+          h += `<a-sphere position="${(x * 0.9).toFixed(2)} ${(y + 0.02).toFixed(2)} ${(z * 0.9).toFixed(2)}" radius="0.035" material="color: #ffe066; shader: flat"></a-sphere>`;
+        }
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; h += `<a-cone position="${(Math.cos(a) * 0.22).toFixed(2)} 0.74 ${(Math.sin(a) * 0.22).toFixed(2)}" rotation="${(Math.sin(a) * 50).toFixed(0)} 0 ${(-Math.cos(a) * 50).toFixed(0)}" radius-bottom="0.05" radius-top="0" height="0.22" material="color: #3fa34d"></a-cone>`; }
+        el.innerHTML = `<a-entity class="ramo" scale="1.2 1.2 1.2">${h}</a-entity>`;
+      }
+      // Partículas (pétalos que salen disparados)
+      this.particulas = [];
+      const grupo = new THREE.Group(); el.object3D.add(grupo); this.grupo = grupo;
+      const colores = [0xff5c8a, 0xffd23f, 0xc46bff, 0x7dd3fc, 0xffffff];
+      for (let k = 0; k < 28; k++) {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), new THREE.MeshBasicMaterial({ color: colores[k % colores.length], transparent: true }));
+        m.visible = false; grupo.add(m); this.particulas.push({ m, v: new V3() });
+      }
+      this.t0 = -1;
+    },
+    brotar: function (x, z) {
+      this.el.object3D.position.set(x, -0.12, z);
+      this.el.object3D.visible = true;
+      this.t0 = performance.now();
+      this.particulas.forEach((p) => {
+        p.m.position.set(0, 1.0, 0); p.m.visible = true; p.m.material.opacity = 1;
+        p.v.set((Math.random() - 0.5) * 4, 1.5 + Math.random() * 3, (Math.random() - 0.5) * 4);
+      });
+    },
+    tick: function (t, dtMs) {
+      if (this.t0 < 0) return;
+      const e = (performance.now() - this.t0) / 1000, dt = Math.min(0.05, (dtMs || 16) / 1000);
+      // crece con rebote
+      const r = this.el.querySelector('.ramo') || this.el.firstChild;
+      if (r && r.object3D) { const s = e < 0.6 ? Math.sin(e / 0.6 * Math.PI * 0.5) * 1.25 : 1.2 + Math.sin(e * 2) * 0.02; r.object3D.scale.setScalar(Math.max(0.01, s)); r.object3D.rotation.y = e * 0.4; }
+      this.particulas.forEach((p) => {
+        if (!p.m.visible) return;
+        p.v.y -= 6 * dt; p.m.position.addScaledVector(p.v, dt);
+        p.m.material.opacity = Math.max(0, 1 - e / 1.6); if (e > 1.6) p.m.visible = false;
+      });
+      if (CLARK && CLARK.estado !== 'flores' && e > 1) { this.el.object3D.visible = false; this.t0 = -1; }
+    }
+  });
+
+  /* ═════════════ PISTOLA ═════════════ */
+  const PISTOLA = window.PISTOLA = { enMano: false, ultimoDisparo: 0, gatillo: false };
+  AFRAME.registerComponent('pistola-flores', {
+    init: function () {
+      const el = this.el, cfg = PISTOLA_CFG;
+      el.setAttribute('sin-colision', '');
+      this.arma = document.createElement('a-entity');
+      if (cfg.modelo) {
+        this.arma.innerHTML = `<a-entity gltf-model="${cfg.modelo}" scale="${cfg.escala} ${cfg.escala} ${cfg.escala}" rotation="${cfg.giro.join(' ')}"></a-entity>`;
+      } else {
+        // Pistola provisional de «rayos»: el cañón apunta a -Z
+        this.arma.innerHTML = `
+          <a-box position="0 0 -0.06" width="0.045" height="0.06" depth="0.2" material="color: #ff5ca8; metalness: 0.3; roughness: 0.4"></a-box>
+          <a-cylinder position="0 0.005 -0.19" rotation="90 0 0" radius="0.018" height="0.08" material="color: #ffd23f; emissive: #ffd23f; emissiveIntensity: 0.6"></a-cylinder>
+          <a-torus position="0 0.005 -0.12" radius="0.034" radius-tubular="0.007" material="color: #7dd3fc; emissive: #7dd3fc; emissiveIntensity: 0.5"></a-torus>
+          <a-box position="0 -0.07 0.01" rotation="15 0 0" width="0.04" height="0.11" depth="0.05" material="color: #c46bff"></a-box>
+          <a-sphere position="0 0.04 -0.02" radius="0.016" material="color: #ffffff; emissive: #7dff6b; emissiveIntensity: 0.8"></a-sphere>`;
+      }
+      el.appendChild(this.arma);
+      this.halo = document.createElement('a-ring');
+      this.halo.setAttribute('radius-inner', 0.25); this.halo.setAttribute('radius-outer', 0.32);
+      this.halo.setAttribute('rotation', '-90 0 0'); this.halo.setAttribute('material', 'shader: flat; color: #ffd23f; opacity: 0.7; transparent: true; side: double');
+      el.appendChild(this.halo);
+      this.boca = new V3(0, 0.005, -0.24);
+      this.colocarEnSitio();
+      this.proyectiles = [];
+      this.alCambiar = (e) => { if (!e.detail || e.detail.mundo !== '#world_1') this.soltar(); };
+      el.sceneEl.addEventListener('mundo-cambiado', this.alCambiar);
+      // Mando derecho: gatillo
+      const mando = document.querySelector('#mandoDer');
+      if (mando) mando.addEventListener('triggerdown', () => { if (PISTOLA.enMano) this.disparar('mando'); });
+      // Escritorio: clic o F
+      el.sceneEl.addEventListener('mousedown', (e) => { if (PISTOLA.enMano && !MR.enXR()) this.disparar('raton'); });
+      window.addEventListener('keydown', (e) => { if ((e.key === 'f' || e.key === 'F') && PISTOLA.enMano && !MR.enXR()) this.disparar('raton'); });
+    },
+    remove: function () { this.el.sceneEl.removeEventListener('mundo-cambiado', this.alCambiar); },
+    colocarEnSitio: function () {
+      const s = PISTOLA_CFG.sitio;
+      const w1 = document.querySelector('#world_1');
+      if (this.el.parentNode !== w1) w1.appendChild(this.el);
+      this.el.object3D.position.set(s.x, 1.0, s.z);
+      this.el.object3D.quaternion.identity();
+      this.arma.object3D.scale.setScalar(2.2);
+      this.halo.object3D.visible = true;
+      PISTOLA.enMano = false;
+    },
+    soltar: function () { if (PISTOLA.enMano) this.colocarEnSitio(); },
+    coger: function () {
+      PISTOLA.enMano = true;
+      this.arma.object3D.scale.setScalar(1);
+      this.arma.object3D.rotation.set(0, 0, 0);
+      this.halo.object3D.visible = false;
+      sonar('recoger', 0.8);
+    },
+    // Dónde está la mano / el mando derecho (posición y orientación de la pistola)
+    poseMano: function (pos, quat) {
+      const mano = document.querySelector('#manoDer'), c = mano && mano.components['mano-puntero'];
+      if (c && c.seguida) {
+        const j = c.j;
+        const dir = j['index-finger-phalanx-proximal'].clone().sub(j['wrist']).normalize();
+        const n = c.normalPalma.clone();
+        const arriba = new V3().crossVectors(dir, n).normalize();
+        const z = dir.clone().negate(), x = new V3().crossVectors(arriba, z).normalize(); arriba.crossVectors(z, x);
+        quat.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, arriba, z));
+        pos.copy(j['index-finger-metacarpal']).lerp(j['middle-finger-metacarpal'], 0.5).addScaledVector(arriba, -0.035);
+        return 'mano';
+      }
+      const mando = document.querySelector('#mandoDer'), tc = mando && mando.components['tracked-controls'];
+      if (tc && tc.controller) {
+        mando.object3D.updateMatrixWorld(true);
+        mando.object3D.getWorldQuaternion(quat);
+        pos.set(0, -0.02, -0.03).applyQuaternion(quat).add(mando.object3D.getWorldPosition(new V3()));
+        return 'mando';
+      }
+      // escritorio: abajo a la derecha de la vista
+      const cam = document.querySelector('#camara'), co = cam.getObject3D('camera') || cam.object3D;
+      co.updateMatrixWorld(true); co.getWorldQuaternion(quat);
+      pos.set(0.18, -0.2, -0.45).applyQuaternion(quat).add(co.getWorldPosition(new V3()));
+      return 'raton';
+    },
+    // Gesto «pistola con los dedos»: índice estirado, corazón doblado; disparo al bajar el pulgar
+    gesto: function () {
+      const mano = document.querySelector('#manoDer'), c = mano && mano.components['mano-puntero'];
+      if (!c || !c.seguida || !c.j['middle-finger-tip']) return;
+      const j = c.j, w = j['wrist'];
+      const indiceEstirado = j['index-finger-tip'].distanceTo(w) > 0.14;
+      const corazonDoblado = j['middle-finger-tip'].distanceTo(w) < 0.115;
+      const dPulgar = j['thumb-tip'].distanceTo(j['index-finger-phalanx-proximal']);
+      if (!indiceEstirado || !corazonDoblado) { PISTOLA.gatillo = false; return; }
+      if (!PISTOLA.gatillo && dPulgar < 0.035) { PISTOLA.gatillo = true; this.disparar('mano'); }
+      else if (PISTOLA.gatillo && dPulgar > 0.055) PISTOLA.gatillo = false;
+    },
+    disparar: function () {
+      const ahora = performance.now();
+      if (ahora - PISTOLA.ultimoDisparo < PISTOLA_CFG.cadencia) return;
+      PISTOLA.ultimoDisparo = ahora;
+      const o = this.el.object3D; o.updateMatrixWorld(true);
+      const ini = this.boca.clone().applyMatrix4(o.matrixWorld);
+      const q = o.getWorldQuaternion(new THREE.Quaternion());
+      const dir = new V3(0, 0, -1).applyQuaternion(q);
+      // En escritorio se apunta al centro de la vista
+      if (!MR.enXR()) { const co = document.querySelector('#camara').getObject3D('camera'); dir.set(0, 0, -1).applyQuaternion(co.getWorldQuaternion(new THREE.Quaternion())); }
+      const bala = new THREE.Group();
+      const nucleo = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const brillo = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff5ca8, transparent: true, opacity: 0.45, depthWrite: false }));
+      const estela = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.5, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.5, depthWrite: false }));
+      estela.rotation.x = Math.PI / 2; estela.position.z = 0.27;
+      bala.add(nucleo, brillo, estela);
+      bala.position.copy(ini); bala.lookAt(ini.clone().add(dir));
+      this.el.sceneEl.object3D.add(bala);
+      this.proyectiles.push({ obj: bala, v: dir.multiplyScalar(PISTOLA_CFG.velocidad), rec: 0 });
+      sonar('disparo', 0.7);
+      // retroceso
+      this.arma.object3D.position.z = 0.03;
+    },
+    moverProyectiles: function (dt) {
+      const clark = window.CLARK;
+      for (let k = this.proyectiles.length - 1; k >= 0; k--) {
+        const p = this.proyectiles[k], a = p.obj.position.clone(), paso = p.v.clone().multiplyScalar(dt), b = a.clone().add(paso);
+        let fin = false;
+        // ¿Le da al capitán? (cápsula vertical de 0,45 m de radio)
+        if (clark && clark.el.object3D.visible) {
+          const c = clark.pos, n = Math.ceil(paso.length() / 0.1);
+          for (let s = 0; s <= n && !fin; s++) {
+            const q = a.clone().lerp(b, s / n);
+            if (q.y > -0.1 && q.y < 1.95 && Math.hypot(q.x - c.x, q.z - c.z) < 0.45) { fin = true; clark.convertir(false); }
+          }
+        }
+        // ¿Choca con una pared o se sale?
+        if (!fin) {
+          const n = Math.ceil(paso.length() / 0.12);
+          for (let s = 1; s <= n; s++) {
+            const q = a.clone().lerp(b, s / n);
+            if (!NAV.libreEn(q.x, q.z) || q.y < -0.2 || q.y > 3.0) { fin = true; this.chispa(q); break; }
+          }
+        }
+        p.rec += paso.length();
+        if (fin || p.rec > PISTOLA_CFG.alcance) { p.obj.parent.remove(p.obj); this.proyectiles.splice(k, 1); continue; }
+        p.obj.position.copy(b);
+      }
+    },
+    chispa: function (q) {
+      sonar('impacto', 0.5);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false }));
+      m.position.copy(q); this.el.sceneEl.object3D.add(m);
+      const t0 = performance.now();
+      const anim = () => { const e = (performance.now() - t0) / 300; m.scale.setScalar(1 + e * 2); m.material.opacity = 0.9 * (1 - e); if (e < 1) requestAnimationFrame(anim); else m.parent.remove(m); };
+      anim();
+    },
+    tick: function (t, dtMs) {
+      const dt = Math.min(0.05, (dtMs || 16) / 1000);
+      this.moverProyectiles(dt);
+      if (!enHub()) return;
+      if (!PISTOLA.enMano) {
+        // flota, gira y se coge al pasar por encima
+        this.arma.object3D.rotation.y = t / 1000 * 1.2;
+        this.el.object3D.position.y = 1.0 + Math.sin(t / 500) * 0.06;
+        const h = MR.cabeza(), s = PISTOLA_CFG.sitio;
+        if (Math.hypot(h.x - s.x, h.z - s.z) < 1.0) this.coger();
+        return;
+      }
+      // en la mano: seguir la mano/mando/cámara (en coordenadas del mundo)
+      const pos = new V3(), q = new THREE.Quaternion();
+      this.poseMano(pos, q);
+      const padre = this.el.object3D.parent; padre.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(padre.matrixWorld).invert();
+      const m = new THREE.Matrix4().compose(pos, q, new V3(1, 1, 1)).premultiply(inv);
+      m.decompose(this.el.object3D.position, this.el.object3D.quaternion, new V3());
+      this.arma.object3D.position.z *= 0.8;   // vuelve del retroceso
+      this.gesto();
+    }
+  });
+})();

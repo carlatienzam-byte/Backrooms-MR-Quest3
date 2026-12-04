@@ -1,0 +1,92 @@
+/* ════════════════════════════════════════════════════════════════════
+   PANTALLA ENTRAR · nombre, avatar e interruptor del Capitán Clark
+   ────────────────────────────────────────────────────────────────────
+   Se guarda en el navegador (la próxima vez sale lo mismo).
+   También desde la dirección (gana sobre lo guardado):
+     ?nombre=Lucía&avatar=chica&clark=0
+   Resultado en window.AJUSTES = { nombre, avatar, clark }.
+   ════════════════════════════════════════════════════════════════════ */
+(function () {
+  const params = new URLSearchParams(location.search);
+  const CLAVE = 'backroomsMR_ajustes';
+  let guardado = {};
+  try { guardado = JSON.parse(localStorage.getItem(CLAVE) || '{}'); } catch (e) {}
+  const avatares = window.AVATARES || {};
+  const tipos = Object.keys(avatares);
+
+  const A = window.AJUSTES = {
+    nombre: (params.get('nombre') || guardado.nombre || '').slice(0, 20),
+    avatar: params.get('avatar') || guardado.avatar || tipos[0] || 'neutro',
+    clark: params.get('clark') === '0' ? false : params.get('clark') === '1' ? true : guardado.clark !== false
+  };
+  if (!avatares[A.avatar]) A.avatar = tipos[0] || 'neutro';
+
+  function guardar() {
+    try { localStorage.setItem(CLAVE, JSON.stringify(A)); } catch (e) {}
+    if (window.RED) {
+      if (A.nombre) RED.nombre = A.nombre;
+      RED.avatar = A.avatar;
+      if (RED.actualizarContador) RED.actualizarContador();
+    }
+  }
+
+  const CSS = `
+  #ajustes{display:flex;flex-direction:column;gap:14px;align-items:center;width:min(92vw,440px)}
+  #ajustes label{font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;opacity:.6;align-self:flex-start}
+  #ajustes input[type=text]{width:100%;box-sizing:border-box;background:#111;border:1px solid #f0e68c88;border-radius:6px;
+    color:#fff;font-size:1.05rem;padding:11px 14px;outline:none}
+  #ajustes input[type=text]:focus{border-color:#f0e68c}
+  #ajustes .fila{display:flex;gap:10px;width:100%}
+  #ajustes .av{flex:1;background:transparent;border:1px solid #f0e68c66;color:#f0e68c;border-radius:8px;padding:12px 6px;
+    font-size:1rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px}
+  #ajustes .av svg{width:34px;height:34px}
+  #ajustes .av.sel{background:#f0e68c;color:#000;border-color:#f0e68c}
+  #ajustes .interruptor{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;
+    border:1px solid #333;border-radius:8px;padding:10px 14px;cursor:pointer;user-select:none}
+  #ajustes .interruptor small{display:block;opacity:.55;font-size:.78rem;margin-top:2px}
+  #ajustes .sw{width:46px;height:26px;border-radius:13px;background:#444;position:relative;flex:none;transition:background .2s}
+  #ajustes .sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
+  #ajustes .interruptor.on .sw{background:#f0e68c}#ajustes .interruptor.on .sw::after{left:23px}
+  `;
+  const ICONOS = {
+    chico: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="6" r="3.4"/><path d="M6 21v-6.5C6 11.5 8 10 12 10s6 1.5 6 4.5V21z"/></svg>',
+    chica: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.2 7.4C8.2 4.6 9.8 2.6 12 2.6s3.8 2 3.8 4.8c0 1.6-.4 3.2-.9 4.2H9.1c-.5-1-.9-2.6-.9-4.2z"/><path d="M5.5 21l2-7.5C8.2 11 9.8 10 12 10s3.8 1 4.5 3.5l2 7.5z"/></svg>',
+    neutro: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="8" y="3" width="8" height="7" rx="2"/><rect x="11.3" y="0.8" width="1.4" height="2.4"/><rect x="6" y="11" width="12" height="10" rx="2"/></svg>'
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const ov = document.getElementById('start-overlay'), btn = document.getElementById('start-btn');
+    if (!ov || !btn) return;
+    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    const caja = document.createElement('div'); caja.id = 'ajustes';
+    caja.innerHTML = `
+      <label for="aj-nombre">Tu nombre</label>
+      <input id="aj-nombre" type="text" maxlength="20" placeholder="Escribe tu nombre" autocomplete="off">
+      <label>Tu avatar</label>
+      <div class="fila">${tipos.map((t) => `<button type="button" class="av" data-av="${t}">${ICONOS[t] || ICONOS.neutro}${avatares[t].etiqueta || t}</button>`).join('')}</div>
+      <div class="interruptor" role="switch" tabindex="0">
+        <div>👻 Capitán Clark perseguidor<small>Te persigue por el hub. Si te pilla, vuelves al inicio.</small></div>
+        <div class="sw"></div>
+      </div>`;
+    ov.insertBefore(caja, btn);
+    const inp = caja.querySelector('#aj-nombre'), sw = caja.querySelector('.interruptor');
+    inp.value = A.nombre;
+    const pintar = () => {
+      caja.querySelectorAll('.av').forEach((b) => b.classList.toggle('sel', b.dataset.av === A.avatar));
+      sw.classList.toggle('on', A.clark); sw.setAttribute('aria-checked', A.clark);
+    };
+    pintar();
+    inp.addEventListener('input', () => { A.nombre = inp.value.trim().slice(0, 20); guardar(); });
+    caja.querySelectorAll('.av').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); A.avatar = b.dataset.av; pintar(); guardar(); }));
+    const alternar = (e) => { e.stopPropagation(); A.clark = !A.clark; pintar(); guardar(); };
+    sw.addEventListener('click', alternar);
+    sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); alternar(e); } });
+    // En el Quest el teclado virtual tapa la pantalla: Intro = entrar
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { inp.blur(); btn.click(); } });
+    btn.addEventListener('click', guardar, true);
+    // cuando la red esté lista, que use ya el nombre y el avatar
+    const sc = document.querySelector('a-scene');
+    const aplicar = () => setTimeout(guardar, 50);
+    if (sc.hasLoaded) aplicar(); else sc.addEventListener('loaded', aplicar);
+  });
+})();

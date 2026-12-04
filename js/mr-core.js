@@ -489,7 +489,7 @@
 
   /* ───────── MANO con seguimiento: rayo + pellizco ───────── */
   const ARTIC = ['wrist', 'thumb-tip', 'index-finger-tip', 'index-finger-phalanx-proximal',
-    'index-finger-metacarpal', 'pinky-finger-metacarpal', 'middle-finger-metacarpal'];
+    'index-finger-metacarpal', 'pinky-finger-metacarpal', 'middle-finger-metacarpal', 'middle-finger-tip'];
 
   AFRAME.registerComponent('mano-puntero', {
     schema: {
@@ -657,6 +657,12 @@
           const c = b.object3D.getWorldPosition(new V3());
           if (c.distanceTo(punta) < 0.035) { this.ultimoToque = t; b.emit('click', { cursorEl: this.el }); break; }
         }
+      }
+
+      // Con la pistola en la mano derecha no hay rayo ni clic con esa mano
+      if (this.data.hand === 'right' && window.PISTOLA && PISTOLA.enMano) {
+        this.ocultar(); this.modo = null;
+        return;
       }
 
       // Rayo: desde un "hombro" estimado, pasando por el nudillo del índice

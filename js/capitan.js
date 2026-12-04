@@ -4,6 +4,10 @@
    · Un único Capitán Clark deambula por el hub. Si te VE (≤ 20 m y sin
      paredes entre medias) suenan sus pasos y, 1,5 s después, te persigue
      esquivando paredes (mapa js/navgrid.js + búsqueda de caminos A*).
+   · También te OYE: los disparos (25 m) y los teletransportes (8 m) le
+     atraen, y si se activa el micrófono, tu voz (cuanto más alto, desde
+     más lejos). Va a mirar al sitio del ruido con un «?» sobre la cabeza.
+     El micrófono solo mide el volumen en el casco: no se graba ni se envía.
    · Si te alcanza: fundido rojo, susto y vuelves al punto de inicio.
    · Margen: 20 s sin perseguirte al entrar en el hub o tras pillarte;
      nunca aparece cerca de nadie ni a la vista.
@@ -141,6 +145,36 @@
   ['susto', 'disparo', 'flores', 'recoger', 'impacto'].forEach((n) => { SFX[n] = 'audio/clark/' + n + '.mp3'; });
   function sonar(n, vol) { try { const a = new Audio(SFX[n]); a.volume = vol || 0.9; a.play().catch(() => {}); } catch (e) {} }
 
+  /* ═════════════ OÍDO: micrófono y ruidos del juego ═════════════ */
+  const OIDO = window.OIDO = { activo: false, db: -100, umbral: -32, tAlto: 0, ultimoRuido: 0 };
+  // Se llama al pulsar ENTRAR (hace falta un toque para pedir permiso del micrófono)
+  OIDO.iniciar = async function () {
+    if (OIDO.activo || OIDO.pidiendo || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    OIDO.pidiendo = true;
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const an = ctx.createAnalyser(); an.fftSize = 1024;
+      ctx.createMediaStreamSource(st).connect(an);   // solo se analiza: no se graba ni se reproduce
+      OIDO.an = an; OIDO.buf = new Float32Array(an.fftSize); OIDO.ctx = ctx; OIDO.activo = true;
+      document.addEventListener('click', () => { if (ctx.state === 'suspended') ctx.resume(); });
+      console.info('[clark] micrófono activo: el Capitán Clark te oye');
+    } catch (e) { console.info('[clark] sin micrófono:', e && e.message); }
+    OIDO.pidiendo = false;
+  };
+  OIDO.medir = function () {
+    if (!OIDO.activo) return -100;
+    OIDO.an.getFloatTimeDomainData(OIDO.buf);
+    let s = 0; for (let i = 0; i < OIDO.buf.length; i++) s += OIDO.buf[i] * OIDO.buf[i];
+    return (OIDO.db = 10 * Math.log10(s / OIDO.buf.length + 1e-12));
+  };
+  // Un ruido en (x,z) que se oye hasta «radio» metros. Lo decide quien mueve al capitán.
+  window.CLARK_RUIDO = function (x, z, radio) {
+    if (!enHub() || !clarkActivo()) return;
+    if (soyAutoridad()) { if (window.CLARK) CLARK.oir(x, z, radio); }
+    else if (window.RED) RED.emitir({ t: 'clark-ruido', x: +x.toFixed(2), z: +z.toFixed(2), r: radio });
+  };
+
   /* ═════════════ JUGADORES (yo + los demás en el hub) ═════════════ */
   const YO = { inmuneHasta: 0 };
   window.CLARK_YO = YO;
@@ -218,12 +252,39 @@
       this.ramo.object3D.visible = false;
       document.querySelector('#world_1').appendChild(this.ramo);   // fuera del capitán: se queda donde cayó
       window.CLARK = this;
+      // Aviso sobre la cabeza: «?» cuando oye algo, «!» cuando te ve
+      this.lienzo = document.createElement('canvas'); this.lienzo.width = this.lienzo.height = 128;
+      this.texAviso = new THREE.CanvasTexture(this.lienzo);
+      this.aviso = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texAviso, transparent: true, depthTest: false }));
+      this.aviso.scale.set(0.6, 0.6, 0.6); this.aviso.renderOrder = 998; this.aviso.visible = false;
+      this.el.object3D.add(this.aviso); this.signo = '';
       // Al entrar en el hub: margen de 20 s
       this.alCambiar = (e) => { if (e.detail && e.detail.mundo === '#world_1') YO.inmuneHasta = Date.now() + cfg.gracia; };
       el.sceneEl.addEventListener('mundo-cambiado', this.alCambiar);
       YO.inmuneHasta = Date.now() + cfg.gracia;
     },
     remove: function () { this.el.sceneEl.removeEventListener('mundo-cambiado', this.alCambiar); },
+
+    ponerSigno: function (signo) {
+      if (signo === this.signo) return;
+      this.signo = signo;
+      this.aviso.visible = !!signo;
+      if (!signo) return;
+      const c = this.lienzo.getContext('2d'); c.clearRect(0, 0, 128, 128);
+      c.fillStyle = signo === '!' ? '#ff3344' : '#ffd23f';
+      c.beginPath(); c.arc(64, 64, 58, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#111'; c.font = 'bold 96px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(signo, 64, 70);
+      this.texAviso.needsUpdate = true;
+    },
+    // Ha oído algo: va a mirar (solo si no te está persiguiendo ya)
+    oir: function (x, z, radio) {
+      if (!['deambula', 'busca', 'quieto'].includes(this.estado)) return;
+      if (Math.hypot(x - this.pos.x, z - this.pos.z) > radio) return;
+      this.ultimoVisto = [x, z]; this.camino = null;
+      if (this.estado === 'busca') this.tEstado = performance.now(); else this.cambiar('busca');
+      this.limiteBusca = 20000;
+    },
 
     ajustarModelo: function () {
       const mesh = this.cuerpo.getObject3D('mesh'); if (!mesh) return;
@@ -300,6 +361,7 @@
     cambiar: function (e) {
       if (this.estado === e) return;
       this.estado = e; this.tEstado = performance.now();
+      if (e === 'busca') this.limiteBusca = 8000;
       const pasos = this.el.components.sound__pasos;
       if (pasos) { if (e === 'aviso' || e === 'persigue' || e === 'busca') pasos.playSound(); else pasos.stopSound(); }
       this.ponerAnim(e === 'persigue' ? 'correr' : (e === 'deambula' || e === 'busca') ? 'andar' : 'quieto');
@@ -389,7 +451,7 @@
           const v = this.verA(objs);
           if (v) { this.objetivo = v.id; this.camino = null; return this.cambiar('persigue'); }
           const o = this.ultimoVisto;
-          if (!o || this.irHacia(o[0], o[1], cfg.velAndar * 1.4, dt, ahora) || ahora - this.tEstado > 8000) this.cambiar('deambula');
+          if (!o || this.irHacia(o[0], o[1], cfg.velAndar * 1.4, dt, ahora) || ahora - this.tEstado > (this.limiteBusca || 8000)) this.cambiar('deambula');
           return;
         }
       }
@@ -404,6 +466,7 @@
     recibir: function (d) {
       if (d.t === 'clark-flores') return this.convertir(true);
       if (d.t === 'clark-pilla') { if (d.id === RED_ID() && enHub()) susto(); return; }
+      if (d.t === 'clark-ruido') { if (soyAutoridad()) this.oir(d.x, d.z, d.r); return; }
       if (d.t === 'clark' && !soyAutoridad()) this.remoto = d;
     },
     enviar: function (ahora) {
@@ -433,6 +496,19 @@
       this.el.object3D.visible = vivo;
       this.el.object3D.position.set(this.pos.x, -0.12, this.pos.z);
       this.el.object3D.rotation.set(0, this.yaw, 0);
+      // signo sobre la cabeza
+      this.ponerSigno(!vivo ? '' : (this.estado === 'aviso' || this.estado === 'persigue') ? '!' : this.estado === 'busca' ? '?' : '');
+      this.aviso.position.set(0, CLARK_CFG.escala + 0.45, 0);
+      // micrófono: si hablas alto, te oye (cuanto más alto, desde más lejos)
+      if (OIDO.activo && enHub() && ahora > YO.inmuneHasta) {
+        const db = OIDO.medir();
+        if (db > OIDO.umbral) { if (!OIDO.tAlto) OIDO.tAlto = ahora; } else OIDO.tAlto = 0;
+        if (OIDO.tAlto && ahora - OIDO.tAlto > 150 && ahora - OIDO.ultimoRuido > 1500) {
+          OIDO.ultimoRuido = ahora;
+          const radio = Math.min(35, 12 + (db - OIDO.umbral) * 1.2);
+          const h = MR.cabeza(); window.CLARK_RUIDO(h.x, h.z, radio);
+        }
+      }
       // animación externa (cojera): quieto = congelada; andar = normal; correr = más deprisa
       if (this.mixer) {
         const ritmo = this.tipoAnim === 'correr' ? 2.2 : this.tipoAnim === 'andar' ? 1.4 : 0;
@@ -638,6 +714,7 @@
       this.el.sceneEl.object3D.add(bala);
       this.proyectiles.push({ obj: bala, v: dir.multiplyScalar(PISTOLA_CFG.velocidad), rec: 0 });
       sonar('disparo', 0.7);
+      { const h = MR.cabeza(); window.CLARK_RUIDO(h.x, h.z, 25); }   // el disparo se oye
       // retroceso
       this.arma.object3D.position.z = 0.03;
     },

@@ -17,7 +17,8 @@
   const A = window.AJUSTES = {
     nombre: (params.get('nombre') || guardado.nombre || '').slice(0, 20),
     avatar: params.get('avatar') || guardado.avatar || tipos[0] || 'neutro',
-    clark: params.get('clark') === '0' ? false : params.get('clark') === '1' ? true : guardado.clark !== false
+    clark: params.get('clark') === '0' ? false : params.get('clark') === '1' ? true : guardado.clark !== false,
+    oido: params.get('oido') === '0' ? false : params.get('oido') === '1' ? true : guardado.oido !== false
   };
   if (!avatares[A.avatar]) A.avatar = tipos[0] || 'neutro';
 
@@ -67,26 +68,40 @@
       <input id="aj-nombre" type="text" maxlength="20" placeholder="Escribe tu nombre" autocomplete="off">
       <label>Tu avatar</label>
       <div class="fila">${tipos.map((t) => `<button type="button" class="av" data-av="${t}">${ICONOS[t] || ICONOS.neutro}${avatares[t].etiqueta || t}</button>`).join('')}</div>` : '') + `
-      <div class="interruptor" role="switch" tabindex="0">
+      <div class="interruptor" role="switch" tabindex="0" data-aj="clark">
         <div>👻 Capitán Clark perseguidor<small>Te persigue por el hub. Si te pilla, vuelves al inicio.</small></div>
+        <div class="sw"></div>
+      </div>
+      <div class="interruptor" role="switch" tabindex="0" data-aj="oido">
+        <div>🎤 El capitán te oye<small>Usa el micrófono: si hablas alto, viene. Solo se mide el volumen; no se graba ni se envía.</small></div>
         <div class="sw"></div>
       </div>`;
     ov.insertBefore(caja, btn);
-    const inp = caja.querySelector('#aj-nombre'), sw = caja.querySelector('.interruptor');
+    const inp = caja.querySelector('#aj-nombre'), sws = caja.querySelectorAll('.interruptor');
     if (inp) inp.value = A.nombre;
     const pintar = () => {
       caja.querySelectorAll('.av').forEach((b) => b.classList.toggle('sel', b.dataset.av === A.avatar));
-      sw.classList.toggle('on', A.clark); sw.setAttribute('aria-checked', A.clark);
+      sws.forEach((sw) => {
+        const k = sw.dataset.aj, on = !!A[k] && (k !== 'oido' || A.clark);
+        sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on);
+        sw.style.opacity = k === 'oido' && !A.clark ? '.45' : '';
+      });
     };
     pintar();
     if (inp) inp.addEventListener('input', () => { A.nombre = inp.value.trim().slice(0, 20); guardar(); });
     caja.querySelectorAll('.av').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); A.avatar = b.dataset.av; pintar(); guardar(); }));
-    const alternar = (e) => { e.stopPropagation(); A.clark = !A.clark; pintar(); guardar(); };
-    sw.addEventListener('click', alternar);
-    sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); alternar(e); } });
+    sws.forEach((sw) => {
+      const alternar = (e) => { e.stopPropagation(); A[sw.dataset.aj] = !A[sw.dataset.aj]; pintar(); guardar(); };
+      sw.addEventListener('click', alternar);
+      sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); alternar(e); } });
+    });
     // En el Quest el teclado virtual tapa la pantalla: Intro = entrar
     if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { inp.blur(); btn.click(); } });
-    btn.addEventListener('click', guardar, true);
+    btn.addEventListener('click', () => {
+      guardar();
+      // el permiso del micrófono se pide aquí, con el toque de ENTRAR
+      if (A.clark && A.oido && window.OIDO) OIDO.iniciar();
+    }, true);
     // cuando la red esté lista, que use ya el nombre y el avatar
     const sc = document.querySelector('a-scene');
     const aplicar = () => setTimeout(guardar, 50);

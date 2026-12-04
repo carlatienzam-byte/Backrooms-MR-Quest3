@@ -688,6 +688,7 @@
       if (!this.pinzado && antes) {
         if (this.modo === 'tp' && this.tp.ok) {
           MR.teleportRig(this.tp.punto.x, this.tp.punto.y, this.tp.punto.z, null);
+          if (window.CLARK_RUIDO) CLARK_RUIDO(this.tp.punto.x, this.tp.punto.z, 8);   // el capitán oye el salto
         }
         this.modo = null;
       }

@@ -59,5 +59,5 @@ Lleva **locución con la voz de Carlos** (`audio/tutorial/escena0-8.mp3`). El bo
 - **Pistola** (en el pasillo de salida): se coge al pasar por encima. Disparo: gesto de pistola con los dedos bajando el pulgar (manos), gatillo derecho (mandos), clic o tecla F (ordenador). Si acierta, el capitán se convierte en un ramo de flores.
 - **Avatares** (`js/avatares.js`): Chico / Chica / Neutro, elegidos en la pantalla ENTRAR junto con el nombre (o `?avatar=chica&nombre=Lucía`). Ahora son cuerpos provisionales; para usar GLB con animaciones basta con poner el archivo en `js/avatares.js`.
 - **Modelos provisionales**: capitán = `captain_clark.glb` de siempre; ramo y pistola hechos con formas. Se cambian en `CLARK_CFG` y `PISTOLA_CFG` al principio de `js/capitan.js`.
-- **Sonidos** originales en `audio/clark/`.
+- **Sonidos** originales en `audio/clark/`, salvo los disparos (`disparo1-5.mp3`): grabación de Freesound n.º 883068, autor «serutonin-deprivd», cortada en cinco disparos. Revisa su licencia en Freesound por si pide citar al autor.
 

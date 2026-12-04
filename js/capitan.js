@@ -142,8 +142,24 @@
 
   /* ═════════════ SONIDOS ═════════════ */
   const SFX = {};
-  ['susto', 'disparo', 'flores', 'recoger', 'impacto'].forEach((n) => { SFX[n] = 'audio/clark/' + n + '.mp3?v=2'; });
-  function sonar(n, vol) { try { const a = new Audio(SFX[n]); a.volume = vol || 0.9; a.play().catch(() => {}); } catch (e) {} }
+  ['susto', 'flores', 'recoger', 'impacto'].forEach((n) => { SFX[n] = 'audio/clark/' + n + '.mp3?v=2'; });
+  // Disparos: cinco grabaciones distintas (Freesound 883068, serutonin-deprivd); se elige
+  // una al azar sin repetir la anterior y con un pequeño cambio de tono.
+  const DISPAROS = [1, 2, 3, 4, 5].map((k) => 'audio/clark/disparo' + k + '.mp3?v=1');
+  DISPAROS.forEach((u) => { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = u; document.head.appendChild(l); });
+  let ultimoDisparo = -1;
+  function sonar(n, vol) {
+    try {
+      let url = SFX[n], ritmo = 1;
+      if (n === 'disparo') {
+        let k; do { k = Math.floor(Math.random() * DISPAROS.length); } while (k === ultimoDisparo && DISPAROS.length > 1);
+        ultimoDisparo = k; url = DISPAROS[k]; ritmo = 0.94 + Math.random() * 0.12;
+      }
+      const a = new Audio(url); a.volume = vol || 0.9;
+      if (ritmo !== 1) { a.preservesPitch = false; a.mozPreservesPitch = false; a.playbackRate = ritmo; }
+      a.play().catch(() => {});
+    } catch (e) {}
+  }
 
   /* ═════════════ OÍDO: micrófono y ruidos del juego ═════════════ */
   const OIDO = window.OIDO = { activo: false, db: -100, umbral: -32, tAlto: 0, ultimoRuido: 0 };

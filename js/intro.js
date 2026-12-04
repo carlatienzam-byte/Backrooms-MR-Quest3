@@ -175,6 +175,34 @@
         </g>
         <g class="dedoToca">${mano('', 'translate(560 330) scale(1.5) rotate(-50)')}</g>` },
 
+    { dur: 8500, voz: 'escena_pistola', titulo: 'La pistola de flores', texto: 'En el hub, una pistola flota en el pasillo: pasa por encima para cogerla. Haz una pistola con la mano derecha y baja el pulgar para disparar. Si das al Capitán Clark, ¡se convierte en flores!',
+      svg: `${backrooms(0.45)}
+        <g class="pFlota" transform="translate(150 215)">
+          <ellipse cx="0" cy="95" rx="55" ry="12" fill="none" stroke="#ffd23f" stroke-width="5" opacity=".8"/>
+          <path d="M-46 -14 L52 -14 L52 6 L-6 6 L-12 40 L-34 40 L-30 6 L-46 6 Z" fill="#2b2b2b" stroke="${A}" stroke-width="3"/>
+          <rect x="52" y="-10" width="16" height="10" fill="#ffd23f"/>
+        </g>
+        <text class="pCogida" x="150" y="345" text-anchor="middle" font-size="24" fill="${A}" font-weight="bold">¡Cogida!</text>
+        <g class="pMano">${mano('dedosPistola', 'translate(330 250) scale(1.5) rotate(90)')}
+          <g class="pEnMano"><path d="M300 190 L440 190 L440 206 L346 206 L338 236 L318 236 L322 206 L300 206 Z" fill="#2b2b2b" stroke="${A}" stroke-width="3"/><rect x="440" y="193" width="12" height="10" fill="#ffd23f"/></g></g>
+        <circle class="pBala" r="11" fill="#fff" stroke="#ff5ca8" stroke-width="6"/>
+        <g class="pClark" transform="translate(640 250)">
+          <path d="M-46 -118 L46 -118 L30 -134 L0 -150 L-30 -134 Z" fill="#3b2618"/>
+          <circle cy="-92" r="26" fill="#8a5a3c"/>
+          <rect x="-34" y="-66" width="68" height="96" rx="14" fill="#c9b458"/>
+          <rect x="-34" y="-20" width="68" height="10" fill="#4a3020"/>
+          <rect x="-30" y="30" width="22" height="70" fill="#5c4a2a"/><rect x="8" y="30" width="22" height="70" fill="#5c4a2a"/>
+          <text y="130" text-anchor="middle" font-size="18" fill="#fff" opacity=".8">Capitán Clark</text>
+        </g>
+        <g class="pFlores" transform="translate(640 250)">
+          <path d="M-22 40 L22 40 L44 -40 L-44 -40 Z" fill="#f3e9d2"/>
+          <circle cx="-30" cy="-58" r="22" fill="#ff5c8a"/><circle cx="0" cy="-74" r="24" fill="#ffd23f"/><circle cx="30" cy="-58" r="22" fill="#c46bff"/>
+          <circle cx="-14" cy="-40" r="18" fill="#7dd3fc"/><circle cx="16" cy="-40" r="18" fill="#ff8c42"/>
+          <circle cx="0" cy="-74" r="8" fill="#fff6b0"/>
+        </g>
+        <g class="pPetalos" transform="translate(640 190)">${[...Array(10)].map((_, k) => `<circle class="pt" style="--a:${k * 36}deg" r="7" fill="${['#ff5c8a', '#ffd23f', '#c46bff', '#7dd3fc', '#ffffff'][k % 5]}"/>`).join('')}</g>
+        <text x="400" y="430" text-anchor="middle" font-size="17" fill="#fff" opacity=".85">🎮 mandos: gatillo derecho · 🖱️ ordenador: clic o tecla F</text>` },
+
     { dur: 7500, titulo: 'Jugad juntos', texto: 'Misma dirección y misma sala = os veis. En el aula, colocad la puerta desde la misma marca del suelo.',
       svg: `${backrooms(0.8)}
         <g class="red"><line x1="200" y1="230" x2="400" y2="190"/><line x1="400" y1="190" x2="600" y2="240"/><line x1="200" y1="230" x2="600" y2="240"/></g>
@@ -191,11 +219,17 @@
   ];
 
   /* Duración de cada locución (ms): valores de reserva; se corrigen al cargar los mp3. */
-  const VOZ = [7366, 8881, 9430, 10213, 8515, 11650, 8097, 7209, 6034];
+  // Cada escena tiene su audio (audio/tutorial/<voz>.mp3). La de la pistola
+  // aún no tiene grabación: si falta el archivo, la escena va sin voz.
+  const VOZ_MS = { escena0: 7366, escena1: 8881, escena2: 9430, escena3: 10213, escena4: 8515, escena5: 11650, escena6: 8097, escena7: 7209, escena8: 6034 };
+  let n9 = 0;
+  ESCENAS.forEach((e) => { if (!e.voz) e.voz = 'escena' + (n9++); });
+  const VOZ = ESCENAS.map((e) => VOZ_MS[e.voz] || 0);
+  const hayVoz = ESCENAS.map((e) => !!VOZ_MS[e.voz]);   // se confirma al cargar cada audio
   // Un único reproductor: una vez desbloqueado con un toque, sirve para
   // todas las escenas (iPhone/iPad exigen esto; en el Quest también va bien).
   const VERSION_AUDIO = 6;
-  const urlVoz = (i) => 'audio/tutorial/escena' + i + '.mp3?v=' + VERSION_AUDIO;
+  const urlVoz = (i) => 'audio/tutorial/' + ESCENAS[i].voz + '.mp3?v=' + VERSION_AUDIO;
   const voz = new Audio(); voz.preload = 'auto';
   window.__vozTutorial = voz;
   ESCENAS.forEach((_, i) => { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = urlVoz(i); document.head.appendChild(l); });
@@ -204,13 +238,14 @@
   // si se sustituyen por grabaciones nuevas, los tiempos se ajustan solos.
   ESCENAS.forEach((_, i) => {
     const a = new Audio(); a.preload = 'metadata';
-    a.addEventListener('loadedmetadata', () => { if (isFinite(a.duration) && a.duration > 0) VOZ[i] = Math.round(a.duration * 1000); });
+    a.addEventListener('loadedmetadata', () => { if (isFinite(a.duration) && a.duration > 0) { VOZ[i] = Math.round(a.duration * 1000); hayVoz[i] = true; } });
+    a.addEventListener('error', () => { hayVoz[i] = false; });
     a.src = urlVoz(i);
   });
   let conVoz = true;
   ESCENAS.forEach((e) => { e.anim = e.dur; });
   // Con voz, la escena dura lo que la locución (+ un respiro) y la animación se ralentiza a la par
-  const duracion = (i) => { const e = ESCENAS[i]; if (!e.anim) return 0; return conVoz ? Math.max(e.anim, VOZ[i] + 900) : e.anim; };
+  const duracion = (i) => { const e = ESCENAS[i]; if (!e.anim) return 0; return conVoz && hayVoz[i] ? Math.max(e.anim, VOZ[i] + 900) : e.anim; };
   /* Música de fondo original (audio/tutorial/musica_fondo.mp3, bucle de 64 s
      compuesto para el proyecto). Baja sola mientras habla la voz. */
   const musica = new Audio('audio/tutorial/musica_fondo.mp3?v=' + VERSION_AUDIO);
@@ -249,7 +284,7 @@
   function callar() { voz.pause(); }
   function hablar(i) {
     voz.pause();
-    if (!conVoz) return;
+    if (!conVoz || !hayVoz[i]) return;
     voz.src = urlVoz(i);
     voz.play().catch((e) => console.warn('[tutorial] el audio no pudo sonar:', e && e.message));
   }
@@ -370,7 +405,28 @@
   #intro .boton.b1 rect{animation:pulsado 7.5s both}
   @keyframes pulsado{0%,60%{fill:#1b1b1b}63%,76%{fill:#6b5a2a}80%,100%{fill:#1b1b1b}}
 
-  /* 7 · multiusuario */
+
+  /* 7 · pistola de flores */
+  #intro .pFlota{animation:pFlota 8.5s both}
+  @keyframes pFlota{0%{transform:translate(150px,215px)}10%{transform:translate(150px,200px)}20%{transform:translate(150px,215px)}26%,100%{transform:translate(330px,235px) scale(.01);opacity:0}}
+  #intro .pCogida{opacity:0;animation:pCogida 8.5s both}
+  @keyframes pCogida{0%,24%{opacity:0}28%,40%{opacity:1}46%,100%{opacity:0}}
+  #intro .pMano{animation:pMano 8.5s both}
+  @keyframes pMano{0%{transform:translate(-60px,170px);opacity:.5}24%{transform:translate(-180px,-20px);opacity:1}32%,100%{transform:translate(0,0);opacity:1}}
+  #intro .pEnMano{opacity:0;animation:pEnMano 8.5s both}
+  @keyframes pEnMano{0%,25%{opacity:0}30%,100%{opacity:1}}
+  #intro .dedosPistola .idx{d:path("M-24 10 Q-30 -40 -32 -78")}
+  #intro .dedosPistola .pul{animation:pulPistola 8.5s both}
+  @keyframes pulPistola{0%,46%{d:path("M-40 52 Q-82 30 -96 -10")}52%,58%{d:path("M-40 52 Q-44 10 -30 -18")}66%,100%{d:path("M-40 52 Q-82 30 -96 -10")}}
+  #intro .pBala{opacity:0;animation:pBala 8.5s both}
+  @keyframes pBala{0%,52%{opacity:0;transform:translate(450px,215px)}53%{opacity:1;transform:translate(450px,215px)}63%{opacity:1;transform:translate(620px,180px)}64%,100%{opacity:0;transform:translate(620px,180px)}}
+  #intro .pClark{animation:pClark 8.5s both}
+  @keyframes pClark{0%,30%{transform:translate(700px,250px)}62%{transform:translate(640px,250px);opacity:1}64%{opacity:.2;transform:translate(640px,250px) scale(1.1)}66%,100%{opacity:0;transform:translate(640px,250px) scale(.2)}}
+  #intro .pFlores{opacity:0;animation:pFlores 8.5s both}
+  @keyframes pFlores{0%,63%{opacity:0;transform:translate(640px,250px) scale(.1)}70%{opacity:1;transform:translate(640px,250px) scale(1.15)}76%,100%{opacity:1;transform:translate(640px,250px) scale(1)}}
+  #intro .pt{opacity:0;animation:petalo 8.5s both}
+  @keyframes petalo{0%,63%{opacity:0;transform:rotate(var(--a)) translateX(0)}66%{opacity:1}90%,100%{opacity:0;transform:rotate(var(--a)) translateX(120px)}}
+  /* 8 · multiusuario */
   #intro .avatar{animation:flota 2.4s ease-in-out infinite alternate}
   @keyframes flota{from{translate:0 -6px}to{translate:0 8px}}
   #intro .red line{stroke:${A};stroke-width:3;stroke-dasharray:6 10;animation:red 1s linear infinite;opacity:.7}
@@ -483,7 +539,7 @@
     inicioEscena = performance.now();
     hablar(i);
     sonarMusica();
-    programar(conVoz && d ? d + 6000 : d);   // con voz: espera al final de la frase
+    programar(conVoz && hayVoz[i] && d ? d + 6000 : d);   // con voz: espera al final de la frase
   }
 
   function cerrar() {

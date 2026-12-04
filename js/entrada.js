@@ -97,6 +97,17 @@
     });
     // En el Quest el teclado virtual tapa la pantalla: Intro = entrar
     if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { inp.blur(); btn.click(); } });
+    // Créditos de los recursos con licencia de atribución (CC BY)
+    const cred = document.createElement('div');
+    cred.id = 'creditos';
+    cred.style.cssText = 'font-size:.72rem;opacity:.55;line-height:1.5;text-align:center;max-width:min(92vw,560px);margin-top:4px';
+    cred.innerHTML = 'Créditos: «<a href="https://sketchfab.com/3d-models/deckards-sidearm-from-blade-runner-8c9c778d49864cd1bdc7661cba097b7d" target="_blank" rel="noopener">Deckard\'s Sidearm from Blade Runner</a>» de Glowbox 3D · ' +
+      '«<a href="https://sketchfab.com/3d-models/bouquet-a9ee071fef3543a39317ae2368e6f852" target="_blank" rel="noopener">Bouquet</a>» de naira001 ' +
+      '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modelos optimizados) · ' +
+      'disparos: «<a href="https://freesound.org/s/883068/" target="_blank" rel="noopener">A 1911 handgun being shot 5x times</a>» de serutonin-deprivd (Freesound, recortado en cinco).';
+    cred.querySelectorAll('a').forEach((a) => { a.style.color = '#f0e68c'; a.addEventListener('click', (e) => e.stopPropagation()); });
+    ov.appendChild(cred);
+
     btn.addEventListener('click', () => {
       guardar();
       // el permiso del micrófono se pide aquí, con el toque de ENTRAR

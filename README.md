@@ -61,3 +61,10 @@ Lleva **locución con la voz de Carlos** (`audio/tutorial/escena0-8.mp3`). El bo
 - **Modelos provisionales**: capitán = `captain_clark.glb` de siempre; ramo y pistola hechos con formas. Se cambian en `CLARK_CFG` y `PISTOLA_CFG` al principio de `js/capitan.js`.
 - **Sonidos** originales en `audio/clark/`, salvo los disparos (`disparo1-5.mp3`): grabación de Freesound n.º 883068, autor «serutonin-deprivd», cortada en cinco disparos. Revisa su licencia en Freesound por si pide citar al autor.
 
+## Créditos
+
+- «[Deckard's Sidearm from Blade Runner](https://sketchfab.com/3d-models/deckards-sidearm-from-blade-runner-8c9c778d49864cd1bdc7661cba097b7d)» de Glowbox 3D — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (optimizado: `models/pistola.glb`).
+- «[Bouquet](https://sketchfab.com/3d-models/bouquet-a9ee071fef3543a39317ae2368e6f852)» de naira001 — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (optimizado: `models/ramo.glb`).
+- Disparos: «[A 1911 handgun being shot 5x times](https://freesound.org/s/883068/)» de serutonin-deprivd (Freesound), recortado en `audio/clark/disparo1-5.mp3`.
+- Avatares y Capitán Clark: modelos de Carlos (Meshy). Música, efectos y tutorial: originales del proyecto.
+

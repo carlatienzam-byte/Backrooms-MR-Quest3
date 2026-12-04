@@ -142,7 +142,7 @@
 
   /* ═════════════ SONIDOS ═════════════ */
   const SFX = {};
-  ['susto', 'disparo', 'flores', 'recoger', 'impacto'].forEach((n) => { SFX[n] = 'audio/clark/' + n + '.mp3'; });
+  ['susto', 'disparo', 'flores', 'recoger', 'impacto'].forEach((n) => { SFX[n] = 'audio/clark/' + n + '.mp3?v=2'; });
   function sonar(n, vol) { try { const a = new Audio(SFX[n]); a.volume = vol || 0.9; a.play().catch(() => {}); } catch (e) {} }
 
   /* ═════════════ OÍDO: micrófono y ruidos del juego ═════════════ */
@@ -713,7 +713,7 @@
       bala.position.copy(ini); bala.lookAt(ini.clone().add(dir));
       this.el.sceneEl.object3D.add(bala);
       this.proyectiles.push({ obj: bala, v: dir.multiplyScalar(PISTOLA_CFG.velocidad), rec: 0 });
-      sonar('disparo', 0.7);
+      sonar('disparo', 0.85);
       { const h = MR.cabeza(); window.CLARK_RUIDO(h.x, h.z, 25); }   // el disparo se oye
       // retroceso
       this.arma.object3D.position.z = 0.03;

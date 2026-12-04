@@ -28,9 +28,9 @@
   const V3 = THREE.Vector3;
 
   window.CLARK_CFG = {
-    modelo: 'captain_clark.glb',   // provisional: el modelo estático de siempre
+    modelo: 'models/capitan.glb?v=1',   // Capitán Clark con esqueleto y la cojera ya incorporada
     escala: 1.85,                  // altura deseada (m); se ajusta sola al modelo
-    giro: -90,                     // grados para que mire hacia delante: el modelo actual mira a +X (-90);
+    giro: 0,                       // grados para que mire hacia delante: el modelo antiguo miraba a +X (-90);
                                    // un personaje de Meshy/Mixamo mira a +Z (poner 0)
     animQuieto: 'idle', animAndar: 'Limping', animCorrer: '',   // nombres (o parte) de las animaciones
     // Animación sacada de otro GLB (la cojera de models/anim_cojera.glb). Solo funciona si el
@@ -283,13 +283,17 @@
     },
     ponerAnim: function (tipo) {
       const cfg = CLARK_CFG;
+      const quieto = tipo === 'quieto' && this.buscarClip(cfg.animQuieto);
+      // sin animación de quieto: la de andar congelada
       const nombre = tipo === 'correr' ? (this.buscarClip(cfg.animCorrer) || this.buscarClip(cfg.animAndar))
-        : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : this.buscarClip(cfg.animQuieto);
+        : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : (quieto || this.buscarClip(cfg.animAndar));
       this.tipoAnim = tipo;
       if (this.mixer) return;   // animación externa: el ritmo se ajusta en tick()
-      if (!nombre || nombre === this.animActual) return;
-      this.animActual = nombre;
-      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, crossFadeDuration: 0.3, timeScale: tipo === 'correr' ? 1.5 : 1 });
+      const ritmo = tipo === 'correr' ? 1.6 : (tipo === 'quieto' && !quieto) ? 0 : 1;
+      const clave = nombre + '@' + ritmo;
+      if (!nombre || clave === this.animActual) return;
+      this.animActual = clave;
+      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, crossFadeDuration: 0.3, timeScale: ritmo });
     },
 
     /* ── cambios de estado ── */

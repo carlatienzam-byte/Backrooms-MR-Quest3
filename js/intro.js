@@ -221,7 +221,7 @@
   /* Duración de cada locución (ms): valores de reserva; se corrigen al cargar los mp3. */
   // Cada escena tiene su audio (audio/tutorial/<voz>.mp3). La de la pistola
   // aún no tiene grabación: si falta el archivo, la escena va sin voz.
-  const VOZ_MS = { escena0: 7366, escena1: 8881, escena2: 9430, escena3: 10213, escena4: 8515, escena5: 11650, escena6: 8097, escena7: 7209, escena8: 6034 };
+  const VOZ_MS = { escena0: 7366, escena1: 8881, escena2: 9430, escena3: 10213, escena4: 8515, escena5: 11650, escena6: 8097, escena7: 7209, escena8: 6034, escena_pistola: 15909 };
   let n9 = 0;
   ESCENAS.forEach((e) => { if (!e.voz) e.voz = 'escena' + (n9++); });
   const VOZ = ESCENAS.map((e) => VOZ_MS[e.voz] || 0);

@@ -228,7 +228,8 @@
     ajustarModelo: function () {
       const mesh = this.cuerpo.getObject3D('mesh'); if (!mesh) return;
       mesh.position.set(0, 0, 0); mesh.scale.set(1, 1, 1); mesh.updateMatrixWorld(true);
-      const caja = new THREE.Box3().setFromObject(mesh), tam = caja.getSize(new V3());
+      const inv = new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert();   // caja en coordenadas locales
+      const caja = new THREE.Box3().setFromObject(mesh).applyMatrix4(inv), tam = caja.getSize(new V3());
       const s = CLARK_CFG.escala / Math.max(0.01, tam.y);
       mesh.scale.setScalar(s);
       // pies en el suelo y centrado
@@ -451,7 +452,8 @@
       if (CLARK_CFG.ramo) {
         el.innerHTML = `<a-entity gltf-model="${CLARK_CFG.ramo}"></a-entity>`;
         el.firstChild.addEventListener('model-loaded', (e) => {
-          const m = e.detail.model, caja = new THREE.Box3().setFromObject(m), tam = caja.getSize(new V3());
+          const m = e.detail.model; m.position.set(0, 0, 0); m.scale.set(1, 1, 1); m.updateMatrixWorld(true);
+          const caja = new THREE.Box3().setFromObject(m).applyMatrix4(new THREE.Matrix4().copy(m.parent.matrixWorld).invert()), tam = caja.getSize(new V3());
           const s = (CLARK_CFG.alturaRamo || 1.1) / Math.max(0.01, tam.y); m.scale.setScalar(s);
           const c = caja.getCenter(new V3()); m.position.set(-c.x * s, -caja.min.y * s, -c.z * s);
         });

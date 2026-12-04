@@ -10,9 +10,10 @@
    Se pueden añadir más líneas: aparecen más botones.
    ════════════════════════════════════════════════════════════════════ */
 window.AVATARES = {
-  chico:  { etiqueta: 'Chico',  archivo: 'models/avatar_chico.glb', altura: 1.75, giro: 180, animQuieto: 'idle', animAndar: 'Walking' },
-  chica:  { etiqueta: 'Chica',  archivo: 'models/avatar_chica.glb', altura: 1.66, giro: 180, animQuieto: 'idle', animAndar: 'Walking' },
-  neutro: { etiqueta: 'Neutro', archivo: null, altura: 1.72, giro: 0, animQuieto: 'idle', animAndar: 'walk' },
-  profe:  { etiqueta: 'Profe',  archivo: 'models/avatar_profe.glb', altura: 1.70, giro: 180, animQuieto: 'idle', animAndar: 'Walking_Woman' }
+  chico:  { etiqueta: 'Chico',  archivo: 'models/avatar_chico.glb?v=2',  altura: 1.75, giro: 180, animQuieto: 'Hip_Hop', animAndar: 'Walking' },
+  chica:  { etiqueta: 'Chica',  archivo: 'models/avatar_chica.glb?v=2',  altura: 1.66, giro: 180, animQuieto: 'Hip_Hop', animAndar: 'Walking' },
+  neutro: { etiqueta: 'Neutro', archivo: 'models/avatar_neutro.glb?v=2', altura: 1.68, giro: 180, animQuieto: 'Hip_Hop', animAndar: 'Walking' },
+  profe:  { etiqueta: 'Profe',  archivo: 'models/avatar_profe.glb?v=2',  altura: 1.70, giro: 180, animQuieto: 'Hip_Hop', animAndar: 'Walking_Woman' }
 };
-// Si un GLB no trae animación de quieto, se usa la de andar congelada.
+// En reposo bailan hip hop; al moverse, andan. Si un GLB no trae animación de quieto,
+// se usa la de andar congelada.

@@ -138,7 +138,9 @@
         m.addEventListener('model-loaded', () => {
           const o = m.getObject3D('mesh'); if (!o) return;
           o.scale.set(1, 1, 1); o.position.set(0, 0, 0); o.updateMatrixWorld(true);
-          const caja = new THREE.Box3().setFromObject(o), tam = caja.getSize(new V3()), cen = caja.getCenter(new V3());
+          // caja en el sistema del contenedor (no en el del mundo: el avatar puede estar lejos del origen)
+          const inv = new THREE.Matrix4().copy(o.parent.matrixWorld).invert();
+          const caja = new THREE.Box3().setFromObject(o).applyMatrix4(inv), tam = caja.getSize(new V3()), cen = caja.getCenter(new V3());
           const s = (cfg.altura || 1.72) / Math.max(0.01, tam.y);
           o.scale.setScalar(s); o.position.set(-cen.x * s, -caja.min.y * s, -cen.z * s);
           this.clips = (o.animations || []).map((a) => a.name); this.modelo = m;

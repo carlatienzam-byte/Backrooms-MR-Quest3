@@ -51,6 +51,7 @@
   const ICONOS = {
     chico: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="6" r="3.4"/><path d="M6 21v-6.5C6 11.5 8 10 12 10s6 1.5 6 4.5V21z"/></svg>',
     chica: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.2 7.4C8.2 4.6 9.8 2.6 12 2.6s3.8 2 3.8 4.8c0 1.6-.4 3.2-.9 4.2H9.1c-.5-1-.9-2.6-.9-4.2z"/><path d="M5.5 21l2-7.5C8.2 11 9.8 10 12 10s3.8 1 4.5 3.5l2 7.5z"/></svg>',
+    profe: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="6" r="3.4"/><path d="M8.7 5.2h6.6v1.4H8.7z" fill="#000" opacity=".5"/><path d="M5.5 21l1.5-7C7.6 11.4 9.4 10 12 10s4.4 1.4 5 4l1.5 7z"/><rect x="15.5" y="13" width="5" height="6.5" rx=".6"/></svg>',
     neutro: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="8" y="3" width="8" height="7" rx="2"/><rect x="11.3" y="0.8" width="1.4" height="2.4"/><rect x="6" y="11" width="12" height="10" rx="2"/></svg>'
   };
 

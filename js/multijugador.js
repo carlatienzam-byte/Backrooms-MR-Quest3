@@ -190,10 +190,14 @@
       if (!this.modelo || !this.clips || !this.clips.length) return;
       const cfg = (window.AVATARES || {})[this.tipo] || {};
       const busca = (k) => k && this.clips.find((n) => n.toLowerCase().includes(String(k).toLowerCase()));
-      const clip = (andando ? busca(cfg.animAndar) : busca(cfg.animQuieto)) || this.clips[0];
-      if (clip === this.animActual && !forzar) return;
-      this.animActual = clip;
-      this.modelo.setAttribute('animation-mixer', { clip: clip, crossFadeDuration: 0.3 });
+      const quieto = !andando && busca(cfg.animQuieto);
+      // sin animación de quieto: la de andar, congelada en su primer fotograma
+      const clip = (andando ? busca(cfg.animAndar) : quieto || busca(cfg.animAndar)) || this.clips[0];
+      const congelar = !andando && !quieto;
+      const clave = clip + (congelar ? '#0' : '');
+      if (clave === this.animActual && !forzar) return;
+      this.animActual = clave;
+      this.modelo.setAttribute('animation-mixer', { clip: clip, crossFadeDuration: 0.3, timeScale: congelar ? 0 : 1 });
     },
     aplicarDatos: function (d) {
       const tipo = d.a && (window.AVATARES || {})[d.a] ? d.a : 'neutro';

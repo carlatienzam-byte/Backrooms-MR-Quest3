@@ -30,17 +30,24 @@
   window.CLARK_CFG = {
     modelo: 'captain_clark.glb',   // provisional: el modelo estático de siempre
     escala: 1.85,                  // altura deseada (m); se ajusta sola al modelo
-    giro: 90,                      // grados para que mire hacia delante
-    animQuieto: 'idle', animAndar: 'walk', animCorrer: '',   // nombres (o parte) de las animaciones
-    ramo: null,                    // GLB del ramo (null = provisional)
-    velAndar: 0.9, velCorrer: 2.3, // m/s
+    giro: -90,                     // grados para que mire hacia delante: el modelo actual mira a +X (-90);
+                                   // un personaje de Meshy/Mixamo mira a +Z (poner 0)
+    animQuieto: 'idle', animAndar: 'Limping', animCorrer: '',   // nombres (o parte) de las animaciones
+    // Animación sacada de otro GLB (la cojera de models/anim_cojera.glb). Solo funciona si el
+    // capitán tiene esqueleto de Meshy/Mixamo (huesos «mixamorig:…»); si no, se balancea.
+    animExterna: 'models/anim_cojera.glb',
+    ramo: 'models/ramo.glb',       // GLB del ramo (null = provisional)
+    alturaRamo: 1.2,
+    velAndar: 0.8, velCorrer: 2.0, // m/s (cojea: algo más lento)
     vision: 20, alcance: 0.75,
     gracia: 20000, aviso: 1500, reaparicion: 60000,
     distAparicion: 22
   };
   window.PISTOLA_CFG = {
-    modelo: null,                  // GLB de la pistola (null = provisional)
-    escala: 1, giro: [0, 0, 0],    // ajuste del GLB dentro de la mano
+    modelo: 'models/pistola.glb',  // GLB de la pistola (null = provisional)
+    longitud: 0.28,                // m de punta a culata (se escala sola)
+    giro: [0, 90, 0],              // para que el cañón apunte a -Z (el modelo apunta a +X)
+    empunadura: [0.27, 0.6],       // dónde se agarra: fracción de la longitud (desde atrás) y de la altura
     sitio: { x: -4.5, z: 6.4 },    // pasillo de salida del hub
     velocidad: 22, alcance: 40, cadencia: 350
   };
@@ -230,7 +237,44 @@
       // Animaciones (si el GLB las trae)
       this.clips = (mesh.animations || []).map((a) => a.name);
       this.animActual = '';
+      this.mixer = null;
+      if (CLARK_CFG.animExterna && !this.buscarClip(CLARK_CFG.animAndar)) this.cargarAnimExterna(mesh);
       this.ponerAnim('quieto');
+    },
+    /* Pasa una animación de otro GLB a este modelo, hueso por hueso (mismo nombre).
+       Solo se usan los giros, y el desplazamiento de la cadera se ajusta a la altura del capitán. */
+    cargarAnimExterna: function (mesh) {
+      const Loader = THREE.GLTFLoader; if (!Loader) return;
+      new Loader().load(CLARK_CFG.animExterna, (gltf) => {
+        const huesos = {}; let cadera = null;
+        mesh.traverse((o) => { if (o.isBone) { huesos[o.name] = o; if (/hips$/i.test(o.name)) cadera = o; } });
+        let fuenteCadera = null; gltf.scene.traverse((o) => { if (/hips$/i.test(o.name)) fuenteCadera = o; });
+        const k = cadera && fuenteCadera && fuenteCadera.position.y ? cadera.position.y / fuenteCadera.position.y : 1;
+        let total = 0, casan = 0;
+        const clips = gltf.animations.map((clip) => {
+          const pistas = [];
+          clip.tracks.forEach((t) => {
+            total++;
+            const hueso = t.name.slice(0, t.name.lastIndexOf('.'));
+            if (!huesos[hueso]) return;
+            casan++;
+            if (t.name.endsWith('.position')) { const c = t.clone(); for (let i = 0; i < c.values.length; i++) c.values[i] *= k; pistas.push(c); }
+            else pistas.push(t);
+          });
+          return new THREE.AnimationClip(clip.name, clip.duration, pistas);
+        });
+        // Basta con que casen los huesos principales (cadera, columna y piernas): los dedos pueden faltar
+        const clave = ['Hips', 'Spine', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftArm', 'RightArm'];
+        const principales = clave.filter((n) => Object.keys(huesos).some((h) => h.endsWith(n))).length;
+        if (!clips.length || principales < clave.length || casan < 12) {
+          console.info('[clark] el esqueleto del capitán no es de Meshy/Mixamo: la cojera no se puede aplicar (' + casan + '/' + total + ' pistas).');
+          return;
+        }
+        this.mixer = new THREE.AnimationMixer(mesh);
+        this.accion = this.mixer.clipAction(clips[0]); this.accion.play();
+        this.clips = clips.map((c) => c.name);
+        console.info('[clark] cojera aplicada (' + casan + '/' + total + ' pistas, cadera ×' + k.toFixed(2) + ')');
+      }, undefined, (e) => console.warn('[clark] no se pudo cargar', CLARK_CFG.animExterna, e));
     },
     buscarClip: function (clave) {
       if (!this.clips || !this.clips.length || !clave) return null;
@@ -241,6 +285,7 @@
       const nombre = tipo === 'correr' ? (this.buscarClip(cfg.animCorrer) || this.buscarClip(cfg.animAndar))
         : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : this.buscarClip(cfg.animQuieto);
       this.tipoAnim = tipo;
+      if (this.mixer) return;   // animación externa: el ritmo se ajusta en tick()
       if (!nombre || nombre === this.animActual) return;
       this.animActual = nombre;
       this.cuerpo.setAttribute('animation-mixer', { clip: nombre, crossFadeDuration: 0.3, timeScale: tipo === 'correr' ? 1.5 : 1 });
@@ -383,8 +428,13 @@
       this.el.object3D.visible = vivo;
       this.el.object3D.position.set(this.pos.x, -0.12, this.pos.z);
       this.el.object3D.rotation.set(0, this.yaw, 0);
+      // animación externa (cojera): quieto = congelada; andar = normal; correr = más deprisa
+      if (this.mixer) {
+        const ritmo = this.tipoAnim === 'correr' ? 1.6 : this.tipoAnim === 'andar' ? 1 : 0;
+        if (ritmo) this.mixer.update(dt * ritmo);
+      }
       // balanceo de andar si el modelo no tiene animaciones
-      if (this.cuerpo.object3D && (!this.clips || !this.clips.length)) {
+      else if (this.cuerpo.object3D && (!this.clips || !this.clips.length)) {
         const mov = this.tipoAnim === 'correr' ? 1 : this.tipoAnim === 'andar' ? 0.5 : 0;
         const f = t / 1000 * (mov ? 7 * mov + 3 : 1.2);
         this.cuerpo.object3D.position.y = mov ? Math.abs(Math.sin(f)) * 0.06 * mov : Math.sin(f) * 0.01;
@@ -402,8 +452,8 @@
         el.innerHTML = `<a-entity gltf-model="${CLARK_CFG.ramo}"></a-entity>`;
         el.firstChild.addEventListener('model-loaded', (e) => {
           const m = e.detail.model, caja = new THREE.Box3().setFromObject(m), tam = caja.getSize(new V3());
-          const s = 1.1 / Math.max(0.01, tam.y); m.scale.setScalar(s);
-          m.position.y = -caja.min.y * s;
+          const s = (CLARK_CFG.alturaRamo || 1.1) / Math.max(0.01, tam.y); m.scale.setScalar(s);
+          const c = caja.getCenter(new V3()); m.position.set(-c.x * s, -caja.min.y * s, -c.z * s);
         });
       } else {
         // Ramo provisional: cucurucho + flores de colores + hojas (a escala de persona)
@@ -460,7 +510,25 @@
       el.setAttribute('sin-colision', '');
       this.arma = document.createElement('a-entity');
       if (cfg.modelo) {
-        this.arma.innerHTML = `<a-entity gltf-model="${cfg.modelo}" scale="${cfg.escala} ${cfg.escala} ${cfg.escala}" rotation="${cfg.giro.join(' ')}"></a-entity>`;
+        // El GLB se escala a su longitud real y se coloca para que la empuñadura quede en la mano
+        const m = document.createElement('a-entity');
+        m.setAttribute('gltf-model', cfg.modelo);
+        m.addEventListener('model-loaded', () => {
+          const o = m.getObject3D('mesh'); if (!o) return;
+          o.position.set(0, 0, 0); o.scale.set(1, 1, 1); o.rotation.set(0, 0, 0);
+          o.rotation.set(...cfg.giro.map((g) => THREE.MathUtils.degToRad(g)));
+          o.updateMatrixWorld(true);
+          // caja ya girada, en el sistema del contenedor (cañón hacia -Z)
+          const inv = new THREE.Matrix4().copy(m.object3D.matrixWorld).invert();
+          const caja = new THREE.Box3().setFromObject(o).applyMatrix4(inv), tam = caja.getSize(new V3());
+          const s = cfg.longitud / Math.max(0.001, tam.z);
+          o.scale.setScalar(s);
+          const agarre = new V3((caja.min.x + caja.max.x) / 2, caja.min.y + tam.y * cfg.empunadura[1], caja.max.z - tam.z * cfg.empunadura[0]);
+          o.position.copy(agarre).multiplyScalar(-s);
+          // boca del cañón: delante del todo, a la altura del cañón
+          this.boca.set(0, (caja.max.y - tam.y * 0.1 - agarre.y) * s, (caja.min.z - agarre.z) * s - 0.01);
+        });
+        this.arma.appendChild(m);
       } else {
         // Pistola provisional de «rayos»: el cañón apunta a -Z
         this.arma.innerHTML = `

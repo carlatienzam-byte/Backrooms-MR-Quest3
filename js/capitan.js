@@ -38,7 +38,7 @@
     animExterna: 'models/anim_cojera.glb',
     ramo: 'models/ramo.glb',       // GLB del ramo (null = provisional)
     alturaRamo: 1.2,
-    velAndar: 0.8, velCorrer: 2.0, // m/s (cojea: algo más lento)
+    velAndar: 1.3, velCorrer: 3.0, // m/s (al perseguir, casi tan rápido como el jugador)
     vision: 20, alcance: 1.1,      // con su tamaño, te alcanza un poco antes
     gracia: 20000, aviso: 1500, reaparicion: 60000,
     distAparicion: 22
@@ -289,7 +289,7 @@
         : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : (quieto || this.buscarClip(cfg.animAndar));
       this.tipoAnim = tipo;
       if (this.mixer) return;   // animación externa: el ritmo se ajusta en tick()
-      const ritmo = tipo === 'correr' ? 1.6 : (tipo === 'quieto' && !quieto) ? 0 : 1;
+      const ritmo = tipo === 'correr' ? 2.2 : (tipo === 'quieto' && !quieto) ? 0 : 1.4;
       const clave = nombre + '@' + ritmo;
       if (!nombre || clave === this.animActual) return;
       this.animActual = clave;
@@ -435,7 +435,7 @@
       this.el.object3D.rotation.set(0, this.yaw, 0);
       // animación externa (cojera): quieto = congelada; andar = normal; correr = más deprisa
       if (this.mixer) {
-        const ritmo = this.tipoAnim === 'correr' ? 1.6 : this.tipoAnim === 'andar' ? 1 : 0;
+        const ritmo = this.tipoAnim === 'correr' ? 2.2 : this.tipoAnim === 'andar' ? 1.4 : 0;
         if (ritmo) this.mixer.update(dt * ritmo);
       }
       // balanceo de andar si el modelo no tiene animaciones

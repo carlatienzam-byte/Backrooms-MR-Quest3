@@ -8,7 +8,7 @@
    ════════════════════════════════════════════════════════════════════ */
 (function () {
   const params = new URLSearchParams(location.search);
-  const CLAVE = 'backroomsMR_ajustes';
+  const CLAVE = window.RED ? 'backroomsMR_ajustes' : 'backroomsVR_ajustes';
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem(CLAVE) || '{}'); } catch (e) {}
   const avatares = window.AVATARES || {};
@@ -59,30 +59,32 @@
     if (!ov || !btn) return;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const caja = document.createElement('div'); caja.id = 'ajustes';
-    caja.innerHTML = `
+    // Sin multiusuario (versión VR) solo sale el interruptor del capitán
+    const conPerfil = !!(window.RED && tipos.length);
+    caja.innerHTML = (conPerfil ? `
       <label for="aj-nombre">Tu nombre</label>
       <input id="aj-nombre" type="text" maxlength="20" placeholder="Escribe tu nombre" autocomplete="off">
       <label>Tu avatar</label>
-      <div class="fila">${tipos.map((t) => `<button type="button" class="av" data-av="${t}">${ICONOS[t] || ICONOS.neutro}${avatares[t].etiqueta || t}</button>`).join('')}</div>
+      <div class="fila">${tipos.map((t) => `<button type="button" class="av" data-av="${t}">${ICONOS[t] || ICONOS.neutro}${avatares[t].etiqueta || t}</button>`).join('')}</div>` : '') + `
       <div class="interruptor" role="switch" tabindex="0">
         <div>👻 Capitán Clark perseguidor<small>Te persigue por el hub. Si te pilla, vuelves al inicio.</small></div>
         <div class="sw"></div>
       </div>`;
     ov.insertBefore(caja, btn);
     const inp = caja.querySelector('#aj-nombre'), sw = caja.querySelector('.interruptor');
-    inp.value = A.nombre;
+    if (inp) inp.value = A.nombre;
     const pintar = () => {
       caja.querySelectorAll('.av').forEach((b) => b.classList.toggle('sel', b.dataset.av === A.avatar));
       sw.classList.toggle('on', A.clark); sw.setAttribute('aria-checked', A.clark);
     };
     pintar();
-    inp.addEventListener('input', () => { A.nombre = inp.value.trim().slice(0, 20); guardar(); });
+    if (inp) inp.addEventListener('input', () => { A.nombre = inp.value.trim().slice(0, 20); guardar(); });
     caja.querySelectorAll('.av').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); A.avatar = b.dataset.av; pintar(); guardar(); }));
     const alternar = (e) => { e.stopPropagation(); A.clark = !A.clark; pintar(); guardar(); };
     sw.addEventListener('click', alternar);
     sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); alternar(e); } });
     // En el Quest el teclado virtual tapa la pantalla: Intro = entrar
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { inp.blur(); btn.click(); } });
+    if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { inp.blur(); btn.click(); } });
     btn.addEventListener('click', guardar, true);
     // cuando la red esté lista, que use ya el nombre y el avatar
     const sc = document.querySelector('a-scene');

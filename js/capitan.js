@@ -52,7 +52,7 @@
     longitud: 0.28,                // m de punta a culata (se escala sola)
     giro: [0, 90, 0],              // para que el cañón apunte a -Z (el modelo apunta a +X)
     empunadura: [0.27, 0.6],       // dónde se agarra: fracción de la longitud (desde atrás) y de la altura
-    sitio: { x: -4.5, z: 6.4 },    // pasillo de salida del hub
+    sitio: { x: 3.0, z: 6.3 },     // pasillo transversal: al salir de la sala de inicio, a la izquierda
     velocidad: 22, alcance: 40, cadencia: 350
   };
 

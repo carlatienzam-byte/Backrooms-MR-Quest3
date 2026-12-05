@@ -175,9 +175,15 @@
         </g>
         <g class="dedoToca">${mano('', 'translate(560 330) scale(1.5) rotate(-50)')}</g>` },
 
-    { dur: 8500, voz: 'escena_pistola', titulo: 'La pistola de flores', texto: 'En el hub, una pistola flota en el pasillo: pasa por encima para cogerla. Haz una pistola con la mano derecha y baja el pulgar para disparar. Si das al Capitán Clark, ¡se convierte en flores!',
+    { dur: 8500, voz: 'escena_pistola', titulo: 'La pistola de flores', texto: 'En cada partida la pistola aparece en un sitio distinto del hub: búscala por su columna de luz amarilla y pasa por encima para cogerla. Haz una pistola con la mano derecha y baja el pulgar para disparar. Ojo: el Capitán Clark también puede salir de cualquier rincón. Si le das, ¡se convierte en flores!',
       svg: `${backrooms(0.45)}
+        <g class="pSitios">
+          <g transform="translate(90 140)"><circle r="26" fill="none" stroke="#ffd23f" stroke-width="3" stroke-dasharray="6 6"/><text y="10" text-anchor="middle" font-size="30" fill="#ffd23f">?</text></g>
+          <g transform="translate(250 120)"><circle r="26" fill="none" stroke="#ffd23f" stroke-width="3" stroke-dasharray="6 6"/><text y="10" text-anchor="middle" font-size="30" fill="#ffd23f">?</text></g>
+          <g transform="translate(200 300)"><circle r="26" fill="none" stroke="#ffd23f" stroke-width="3" stroke-dasharray="6 6"/><text y="10" text-anchor="middle" font-size="30" fill="#ffd23f">?</text></g>
+        </g>
         <g class="pFlota" transform="translate(150 215)">
+          <rect x="-14" y="-230" width="28" height="325" fill="#ffd23f" opacity=".2"/>
           <ellipse cx="0" cy="95" rx="55" ry="12" fill="none" stroke="#ffd23f" stroke-width="5" opacity=".8"/>
           <path d="M-46 -14 L52 -14 L52 6 L-6 6 L-12 40 L-34 40 L-30 6 L-46 6 Z" fill="#2b2b2b" stroke="${A}" stroke-width="3"/>
           <rect x="52" y="-10" width="16" height="10" fill="#ffd23f"/>
@@ -407,8 +413,12 @@
 
 
   /* 7 · pistola de flores */
+  #intro .pSitios g{opacity:0;animation:pSitio 8.5s both}
+  #intro .pSitios g:nth-child(2){animation-delay:.25s}
+  #intro .pSitios g:nth-child(3){animation-delay:.5s}
+  @keyframes pSitio{0%{opacity:0}3%{opacity:1}7%{opacity:.2}10%{opacity:.9}14%,100%{opacity:0}}
   #intro .pFlota{animation:pFlota 8.5s both}
-  @keyframes pFlota{0%{transform:translate(150px,215px)}10%{transform:translate(150px,200px)}20%{transform:translate(150px,215px)}26%,100%{transform:translate(330px,235px) scale(.01);opacity:0}}
+  @keyframes pFlota{0%,10%{transform:translate(150px,215px);opacity:0}14%{opacity:1;transform:translate(150px,205px)}20%{transform:translate(150px,215px)}26%,100%{transform:translate(330px,235px) scale(.01);opacity:0}}
   #intro .pCogida{opacity:0;animation:pCogida 8.5s both}
   @keyframes pCogida{0%,24%{opacity:0}28%,40%{opacity:1}46%,100%{opacity:0}}
   #intro .pMano{animation:pMano 8.5s both}
@@ -421,7 +431,7 @@
   #intro .pBala{opacity:0;animation:pBala 8.5s both}
   @keyframes pBala{0%,52%{opacity:0;transform:translate(450px,215px)}53%{opacity:1;transform:translate(450px,215px)}63%{opacity:1;transform:translate(620px,180px)}64%,100%{opacity:0;transform:translate(620px,180px)}}
   #intro .pClark{animation:pClark 8.5s both}
-  @keyframes pClark{0%,30%{transform:translate(700px,250px)}62%{transform:translate(640px,250px);opacity:1}64%{opacity:.2;transform:translate(640px,250px) scale(1.1)}66%,100%{opacity:0;transform:translate(640px,250px) scale(.2)}}
+  @keyframes pClark{0%,28%{opacity:0;transform:translate(700px,250px) scale(.2)}32%{opacity:1;transform:translate(700px,250px) scale(1.15)}35%{transform:translate(700px,250px) scale(1)}62%{transform:translate(640px,250px);opacity:1}64%{opacity:.2;transform:translate(640px,250px) scale(1.1)}66%,100%{opacity:0;transform:translate(640px,250px) scale(.2)}}
   #intro .pFlores{opacity:0;animation:pFlores 8.5s both}
   @keyframes pFlores{0%,63%{opacity:0;transform:translate(640px,250px) scale(.1)}70%{opacity:1;transform:translate(640px,250px) scale(1.15)}76%,100%{opacity:1;transform:translate(640px,250px) scale(1)}}
   #intro .pt{opacity:0;animation:petalo 8.5s both}

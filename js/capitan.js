@@ -10,9 +10,12 @@
      El micrófono solo mide el volumen en el casco: no se graba ni se envía.
    · Si te alcanza: fundido rojo, susto y vuelves al punto de inicio.
    · Margen: 20 s sin perseguirte al entrar en el hub o tras pillarte;
-     nunca aparece cerca de nadie ni a la vista.
-   · La PISTOLA flota en el pasillo de salida. Al pasar por encima se
-     coge. Disparo:
+     aparece en un sitio AL AZAR del hub en cada partida (a veces
+     cerca, a la vuelta de una esquina), pero nunca a la vista ni a
+     menos de 8 m de nadie.
+   · La PISTOLA aparece en un sitio AL AZAR del hub en cada partida (y
+     cambia de sitio cada vez que se suelta). Una columna de luz amarilla
+     la señala. Al pasar por encima se coge. Disparo:
        ✋ manos  → «pistola con los dedos» y bajar el pulgar sobre el índice
        🎮 mandos → gatillo derecho
        🖱️ escritorio → clic o tecla F
@@ -45,14 +48,17 @@
     velAndar: 1.3, velCorrer: 3.0, // m/s (al perseguir, casi tan rápido como el jugador)
     vision: 20, alcance: 1.1,      // con su tamaño, te alcanza un poco antes
     gracia: 20000, aviso: 1500, reaparicion: 60000,
-    distAparicion: 22
+    // Aparece en cualquier sitio del hub, oculto, entre 8 y 24 m del jugador más cercano
+    // (antes siempre muy lejos: se le veía venir con demasiado tiempo)
+    distMin: 8, distMax: 24
   };
   window.PISTOLA_CFG = {
     modelo: 'models/pistola.glb',  // GLB de la pistola (null = provisional)
     longitud: 0.28,                // m de punta a culata (se escala sola)
     giro: [0, 90, 0],              // para que el cañón apunte a -Z (el modelo apunta a +X)
     empunadura: [0.27, 0.6],       // dónde se agarra: fracción de la longitud (desde atrás) y de la altura
-    sitio: { x: 3.0, z: 6.3 },     // pasillo transversal: al salir de la sala de inicio, a la izquierda
+    sitio: null,                   // se elige al azar en cada partida (y al soltarla)
+    inicio: [0, 0], distMin: 5, distMax: 45,   // a esta distancia del punto de inicio del hub
     velocidad: 22, alcance: 40, cadencia: 350
   };
 
@@ -399,14 +405,19 @@
 
     /* ── simulación (solo la autoridad) ── */
     elegirAparicion: function (objs) {
-      const cand = (typeof sitiosCapitan !== 'undefined' ? sitiosCapitan.map((s) => [s.x, s.z]) : []);
-      for (let n = 0; n < 40; n++) cand.push(NAV.aleatoria());
+      const cfg = CLARK_CFG, cand = [];
+      for (let n = 0; n < 90; n++) cand.push(NAV.aleatoria());
+      if (typeof sitiosCapitan !== 'undefined') sitiosCapitan.forEach((p) => cand.push([p.x, p.z]));
       cand.sort(() => Math.random() - 0.5);
+      const cerca = (x, z) => Math.min(...objs.map((o) => Math.hypot(o.x - x, o.z - z)));
+      // 1º: oculto (sin línea de vista con nadie) y entre distMin y distMax del más cercano
       for (const [x, z] of cand) {
         if (!NAV.andable(x, z)) continue;
-        const lejos = objs.every((o) => Math.hypot(o.x - x, o.z - z) > CLARK_CFG.distAparicion && !NAV.linea(x, z, o.x, o.z));
-        if (lejos) return [x, z];
+        const d = cerca(x, z);
+        if (d >= cfg.distMin && d <= cfg.distMax && objs.every((o) => !NAV.linea(x, z, o.x, o.z))) return [x, z];
       }
+      // 2º: oculto aunque esté más lejos
+      for (const [x, z] of cand) if (NAV.andable(x, z) && cerca(x, z) >= cfg.distMin && objs.every((o) => !NAV.linea(x, z, o.x, o.z))) return [x, z];
       return null;
     },
     verA: function (objs) {
@@ -483,6 +494,7 @@
       if (d.t === 'clark-flores') return this.convertir(true);
       if (d.t === 'clark-pilla') { if (d.id === RED_ID() && enHub()) susto(); return; }
       if (d.t === 'clark-ruido') { if (soyAutoridad()) this.oir(d.x, d.z, d.r); return; }
+      if (d.t === 'clark-pistola') { const p = document.querySelector('#pistola'), c = p && p.components['pistola-flores']; if (c) c.adoptar(d); return; }
       if (d.t === 'clark' && !soyAutoridad()) this.remoto = d;
     },
     enviar: function (ahora) {
@@ -516,7 +528,7 @@
       this.ponerSigno(!vivo ? '' : (this.estado === 'aviso' || this.estado === 'persigue') ? '!' : this.estado === 'busca' ? '?' : '');
       this.aviso.position.set(0, CLARK_CFG.escala + 0.45, 0);
       // micrófono: si hablas alto, te oye (cuanto más alto, desde más lejos)
-      if (OIDO.activo && enHub() && ahora > YO.inmuneHasta) {
+      if (OIDO.activo && ajustes().oido !== false && enHub() && ahora > YO.inmuneHasta) {
         const db = OIDO.medir();
         if (db > OIDO.umbral) { if (!OIDO.tAlto) OIDO.tAlto = ahora; } else OIDO.tAlto = 0;
         if (OIDO.tAlto && ahora - OIDO.tAlto > 150 && ahora - OIDO.ultimoRuido > 1500) {
@@ -641,7 +653,15 @@
       this.halo.setAttribute('radius-inner', 0.25); this.halo.setAttribute('radius-outer', 0.32);
       this.halo.setAttribute('rotation', '-90 0 0'); this.halo.setAttribute('material', 'shader: flat; color: #ffd23f; opacity: 0.7; transparent: true; side: double');
       el.appendChild(this.halo);
+      // columna de luz: como cambia de sitio en cada partida, se ve desde lejos
+      this.haz = document.createElement('a-cylinder');
+      this.haz.setAttribute('radius', 0.12); this.haz.setAttribute('height', 2.5); this.haz.setAttribute('open-ended', true);
+      this.haz.setAttribute('position', '0 0.25 0');   // del suelo a 2,5 m (por debajo del techo)
+      this.haz.setAttribute('material', 'shader: flat; color: #ffd23f; opacity: 0.22; transparent: true; side: double; depthWrite: false');
+      el.appendChild(this.haz);
       this.boca = new V3(0, 0.005, -0.24);
+      this.tEnvio = 0;
+      this.nuevoSitio();
       this.colocarEnSitio();
       this.proyectiles = [];
       this.alCambiar = (e) => { if (!e.detail || e.detail.mundo !== '#world_1') this.soltar(); };
@@ -650,10 +670,39 @@
       const mando = document.querySelector('#mandoDer');
       if (mando) mando.addEventListener('triggerdown', () => { if (PISTOLA.enMano) this.disparar('mando'); });
       // Escritorio: clic o F
-      el.sceneEl.addEventListener('mousedown', (e) => { if (PISTOLA.enMano && !MR.enXR()) this.disparar('raton'); });
+      el.sceneEl.addEventListener('mousedown', (e) => { if (PISTOLA.enMano && !MR.enXR() && !window.PISTOLA_SOLO_BOTON) this.disparar('raton'); });
       window.addEventListener('keydown', (e) => { if ((e.key === 'f' || e.key === 'F') && PISTOLA.enMano && !MR.enXR()) this.disparar('raton'); });
     },
     remove: function () { this.el.sceneEl.removeEventListener('mundo-cambiado', this.alCambiar); },
+    // Un sitio al azar del hub: andable, con hueco alrededor y al que se llega desde el inicio
+    elegirSitio: function () {
+      const cfg = PISTOLA_CFG, ini = cfg.inicio || [0, 0];
+      let caminos = 0;
+      for (let n = 0; n < 1500 && caminos < 20; n++) {
+        const [x, z] = NAV.aleatoria(), d = Math.hypot(x - ini[0], z - ini[1]);
+        if (d < cfg.distMin || d > cfg.distMax) continue;
+        if (Math.random() > 8 / d) continue;   // compensa que lejos hay más suelo: igual de probable cerca que lejos
+        if (![[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].every(([a, b]) => NAV.andable(x + a, z + b))) continue;
+        caminos++;
+        const c = NAV.camino(ini[0], ini[1], x, z);
+        if (!c || !c.length) continue;
+        const u = c[c.length - 1]; if (Math.hypot(u[0] - x, u[1] - z) > 0.6) continue;
+        return { x: +x.toFixed(2), z: +z.toFixed(2) };
+      }
+      return { x: 3.0, z: 6.3 };
+    },
+    nuevoSitio: function () {
+      PISTOLA_CFG.sitio = NAV.anda ? this.elegirSitio() : { x: 3.0, z: 6.3 };
+      this.tEnvio = 0;   // la autoridad lo comunica enseguida
+    },
+    // Multiusuario: todos ven la pistola donde la ha puesto la autoridad
+    adoptar: function (d) {
+      if (soyAutoridad() || typeof d.x !== 'number') return;
+      const s = PISTOLA_CFG.sitio;
+      if (s && Math.abs(s.x - d.x) < 0.01 && Math.abs(s.z - d.z) < 0.01) return;
+      PISTOLA_CFG.sitio = { x: d.x, z: d.z };
+      if (!PISTOLA.enMano) this.colocarEnSitio();
+    },
     colocarEnSitio: function () {
       const s = PISTOLA_CFG.sitio;
       const w1 = document.querySelector('#world_1');
@@ -662,14 +711,17 @@
       this.el.object3D.quaternion.identity();
       this.arma.object3D.scale.setScalar(2.2);
       this.halo.object3D.visible = true;
+      this.haz.object3D.visible = true;
       PISTOLA.enMano = false;
     },
-    soltar: function () { if (PISTOLA.enMano) this.colocarEnSitio(); },
+    // al soltarla (salir del hub) vuelve a aparecer… en otro sitio
+    soltar: function () { if (PISTOLA.enMano) { this.nuevoSitio(); this.colocarEnSitio(); } },
     coger: function () {
       PISTOLA.enMano = true;
       this.arma.object3D.scale.setScalar(1);
       this.arma.object3D.rotation.set(0, 0, 0);
       this.halo.object3D.visible = false;
+      this.haz.object3D.visible = false;
       sonar('recoger', 0.8);
     },
     // Dónde está la mano / el mando derecho (posición y orientación de la pistola)
@@ -773,6 +825,10 @@
       const dt = Math.min(0.05, (dtMs || 16) / 1000);
       this.moverProyectiles(dt);
       if (!enHub()) return;
+      // la autoridad dice a los demás dónde está la pistola (cada 3 s)
+      if (window.RED && RED.numero && RED.numero() && soyAutoridad() && PISTOLA_CFG.sitio && t - this.tEnvio > 3000) {
+        this.tEnvio = t; RED.emitir({ t: 'clark-pistola', x: PISTOLA_CFG.sitio.x, z: PISTOLA_CFG.sitio.z });
+      }
       if (!PISTOLA.enMano) {
         // flota, gira y se coge al pasar por encima
         this.arma.object3D.rotation.y = t / 1000 * 1.2;

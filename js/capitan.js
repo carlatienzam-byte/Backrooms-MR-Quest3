@@ -19,7 +19,9 @@
        ✋ manos  → «pistola con los dedos» y bajar el pulgar sobre el índice
        🎮 mandos → gatillo derecho
        🖱️ escritorio → clic o tecla F
-     Si el proyectil le da, el capitán se convierte en un ramo de flores
+     Hacen falta 4 IMPACTOS: con cada uno se tambalea (animación «Hit_Reaction»)
+     y se para un momento; sobre la cabeza se ven los impactos que le quedan.
+     Al cuarto, el capitán se convierte en un ramo de flores
      y reaparece a los 60 s en otro sitio.
    · Multiusuario: un solo casco (el de identificador menor que esté en el
      hub) mueve al capitán y se lo envía a los demás.
@@ -35,7 +37,7 @@
   const V3 = THREE.Vector3;
 
   window.CLARK_CFG = {
-    modelo: 'models/capitan.glb?v=1',   // Capitán Clark con esqueleto y la cojera ya incorporada
+    modelo: 'models/capitan.glb?v=2',   // Capitán Clark con esqueleto y la cojera ya incorporada
     escala: 3.0,                   // altura (m): como los Capitán Clark de antes (un gigante; el techo está a ~3,2 m)
     giro: 0,                       // grados para que mire hacia delante: el modelo antiguo miraba a +X (-90);
                                    // un personaje de Meshy/Mixamo mira a +Z (poner 0)
@@ -50,7 +52,9 @@
     gracia: 20000, aviso: 1500, reaparicion: 60000,
     // Aparece en cualquier sitio del hub, oculto, entre 8 y 24 m del jugador más cercano
     // (antes siempre muy lejos: se le veía venir con demasiado tiempo)
-    distMin: 8, distMax: 24
+    distMin: 8, distMax: 24,
+    // Impactos: los que hacen falta para convertirlo en flores, y su reacción a cada uno
+    vida: 4, animImpacto: 'Hit_Reaction', aturdido: 1100   // ms que se queda tambaleándose
   };
   window.PISTOLA_CFG = {
     modelo: 'models/pistola.glb',  // GLB de la pistola (null = provisional)
@@ -280,6 +284,13 @@
       this.aviso = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texAviso, transparent: true, depthTest: false }));
       this.aviso.scale.set(0.6, 0.6, 0.6); this.aviso.renderOrder = 998; this.aviso.visible = false;
       this.el.object3D.add(this.aviso); this.signo = '';
+      // Impactos que le quedan (se ven un momento tras cada acierto)
+      this.lienzoVida = document.createElement('canvas'); this.lienzoVida.width = 256; this.lienzoVida.height = 64;
+      this.texVida = new THREE.CanvasTexture(this.lienzoVida);
+      this.vidaSpr = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texVida, transparent: true, depthTest: false }));
+      this.vidaSpr.scale.set(0.9, 0.225, 1); this.vidaSpr.renderOrder = 998; this.vidaSpr.visible = false;
+      this.el.object3D.add(this.vidaSpr);
+      this.impactos = 0; this.aturdidoHasta = 0; this.tVida = 0;
       // Al entrar en el hub: margen de 20 s
       this.alCambiar = (e) => { if (e.detail && e.detail.mundo === '#world_1') YO.inmuneHasta = Date.now() + cfg.gracia; };
       el.sceneEl.addEventListener('mundo-cambiado', this.alCambiar);
@@ -287,6 +298,42 @@
     },
     remove: function () { this.el.sceneEl.removeEventListener('mundo-cambiado', this.alCambiar); },
 
+    pintarVida: function () {
+      const c = this.lienzoVida.getContext('2d'), n = CLARK_CFG.vida, quedan = Math.max(0, n - this.impactos);
+      c.clearRect(0, 0, 256, 64);
+      for (let i = 0; i < n; i++) {
+        const x = 128 + (i - (n - 1) / 2) * 56;
+        c.beginPath(); c.arc(x, 32, 22, 0, Math.PI * 2);
+        c.fillStyle = i < quedan ? '#ff3344' : 'rgba(40,40,40,0.6)'; c.fill();
+        c.lineWidth = 4; c.strokeStyle = '#111'; c.stroke();
+      }
+      this.texVida.needsUpdate = true;
+      this.vidaSpr.visible = true; this.tVida = performance.now() + 2500;
+    },
+    // Un impacto de bala: reacción, sonido y, al cuarto, flores
+    golpe: function (desdeRed, n) {
+      if (this.estado === 'flores' || this.estado === 'espera') return;
+      const ahora = performance.now();
+      if (desdeRed) { if (!(n > this.impactos)) return; this.impactos = n; }
+      else { if (ahora - (this.tGolpe || 0) < 120) return; this.impactos++; }
+      this.tGolpe = ahora;
+      if (!desdeRed && window.RED) RED.emitir({ t: 'clark-golpe', n: this.impactos });
+      if (this.impactos >= CLARK_CFG.vida) { this.vidaSpr.visible = false; return this.convertir(desdeRed); }
+      sonar('impacto', 0.9);
+      this.pintarVida();
+      this.reaccionar();
+    },
+    reaccionar: function () {
+      const cfg = CLARK_CFG, clip = this.buscarClip(cfg.animImpacto);
+      this.aturdidoHasta = performance.now() + cfg.aturdido;
+      clearTimeout(this.tReaccion);
+      this.tReaccion = setTimeout(() => { this.animActual = ''; this.ponerAnim(this.tipoAnim || 'quieto'); }, cfg.aturdido);
+      if (!clip || this.mixer) return;
+      // alternar «X» / «X*» obliga a reiniciar la animación aunque ya se esté viendo
+      this.alterno = !this.alterno;
+      this.animActual = 'impacto';
+      this.cuerpo.setAttribute('animation-mixer', { clip: clip + (this.alterno ? '*' : ''), loop: 'once', clampWhenFinished: false, crossFadeDuration: 0.12, timeScale: 1.35 });
+    },
     ponerSigno: function (signo) {
       if (signo === this.signo) return;
       this.signo = signo;
@@ -372,11 +419,12 @@
         : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : (quieto || this.buscarClip(cfg.animAndar));
       this.tipoAnim = tipo;
       if (this.mixer) return;   // animación externa: el ritmo se ajusta en tick()
+      if (performance.now() < this.aturdidoHasta) return;   // termina antes la reacción al impacto
       const ritmo = tipo === 'correr' ? 2.2 : (tipo === 'quieto' && !quieto) ? 0 : 1.4;
       const clave = nombre + '@' + ritmo;
       if (!nombre || clave === this.animActual) return;
       this.animActual = clave;
-      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, crossFadeDuration: 0.3, timeScale: ritmo });
+      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, loop: 'repeat', crossFadeDuration: 0.3, timeScale: ritmo });
     },
 
     /* ── cambios de estado ── */
@@ -391,6 +439,7 @@
     aparecer: function (x, z) {
       this.pos.set(x, 0, z); this.camino = null;
       this.ramo.object3D.visible = false;
+      this.impactos = 0; this.vidaSpr.visible = false;
       this.cambiar('deambula');
     },
     // Lo llama la pistola al acertar (y la red cuando acierta otro)
@@ -443,6 +492,8 @@
     },
     simular: function (dt, ahora) {
       const cfg = CLARK_CFG, objs = objetivos();
+      // tras un impacto se queda tambaleándose un momento (no anda)
+      if (ahora < this.aturdidoHasta && this.estado !== 'espera' && this.estado !== 'flores') return;
       switch (this.estado) {
         case 'espera':
         case 'flores':
@@ -492,6 +543,7 @@
     /* ── red ── */
     recibir: function (d) {
       if (d.t === 'clark-flores') return this.convertir(true);
+      if (d.t === 'clark-golpe') return this.golpe(true, d.n);
       if (d.t === 'clark-pilla') { if (d.id === RED_ID() && enHub()) susto(); return; }
       if (d.t === 'clark-ruido') { if (soyAutoridad()) this.oir(d.x, d.z, d.r); return; }
       if (d.t === 'clark-pistola') { const p = document.querySelector('#pistola'), c = p && p.components['pistola-flores']; if (c) c.adoptar(d); return; }
@@ -527,6 +579,8 @@
       // signo sobre la cabeza
       this.ponerSigno(!vivo ? '' : (this.estado === 'aviso' || this.estado === 'persigue') ? '!' : this.estado === 'busca' ? '?' : '');
       this.aviso.position.set(0, CLARK_CFG.escala + 0.45, 0);
+      this.vidaSpr.position.set(0, CLARK_CFG.escala + (this.aviso.visible ? 0.95 : 0.4), 0);
+      if (this.vidaSpr.visible && (performance.now() > this.tVida || !vivo)) this.vidaSpr.visible = false;
       // micrófono: si hablas alto, te oye (cuanto más alto, desde más lejos)
       if (OIDO.activo && ajustes().oido !== false && enHub() && ahora > YO.inmuneHasta) {
         const db = OIDO.medir();
@@ -797,7 +851,7 @@
           for (let s = 0; s <= n && !fin; s++) {
             const q = a.clone().lerp(b, s / n);
             const radio = 0.45 * CLARK_CFG.escala / 1.85;   // la zona de impacto crece con él
-            if (q.y > -0.1 && q.y < CLARK_CFG.escala + 0.1 && Math.hypot(q.x - c.x, q.z - c.z) < radio) { fin = true; clark.convertir(false); }
+            if (q.y > -0.1 && q.y < CLARK_CFG.escala + 0.1 && Math.hypot(q.x - c.x, q.z - c.z) < radio) { fin = true; clark.golpe(false); this.chispa(q, true); }
           }
         }
         // ¿Choca con una pared o se sale?
@@ -813,8 +867,8 @@
         p.obj.position.copy(b);
       }
     },
-    chispa: function (q) {
-      sonar('impacto', 0.5);
+    chispa: function (q, silencio) {
+      if (!silencio) sonar('impacto', 0.5);
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false }));
       m.position.copy(q); this.el.sceneEl.object3D.add(m);
       const t0 = performance.now();

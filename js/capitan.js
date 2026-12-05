@@ -19,9 +19,9 @@
        ✋ manos  → «pistola con los dedos» y bajar el pulgar sobre el índice
        🎮 mandos → gatillo derecho
        🖱️ escritorio → clic o tecla F
-     Hacen falta 4 IMPACTOS: con cada uno se tambalea (animación «Hit_Reaction»)
+     Hacen falta 6 IMPACTOS: con cada uno se tambalea (animación «Hit_Reaction»)
      y se para un momento; sobre la cabeza se ven los impactos que le quedan.
-     Al cuarto, el capitán se convierte en un ramo de flores
+     Al sexto, el capitán se convierte en un ramo de flores
      y reaparece a los 60 s en otro sitio.
    · Multiusuario: un solo casco (el de identificador menor que esté en el
      hub) mueve al capitán y se lo envía a los demás.
@@ -54,7 +54,7 @@
     // (antes siempre muy lejos: se le veía venir con demasiado tiempo)
     distMin: 8, distMax: 24,
     // Impactos: los que hacen falta para convertirlo en flores, y su reacción a cada uno
-    vida: 4, animImpacto: 'Hit_Reaction', aturdido: 1100   // ms que se queda tambaleándose
+    vida: 6, animImpacto: 'Hit_Reaction', aturdido: 1100   // ms que se queda tambaleándose
   };
   window.PISTOLA_CFG = {
     modelo: 'models/pistola.glb',  // GLB de la pistola (null = provisional)
@@ -333,6 +333,15 @@
       this.alterno = !this.alterno;
       this.animActual = 'impacto';
       this.cuerpo.setAttribute('animation-mixer', { clip: clip + (this.alterno ? '*' : ''), loop: 'once', clampWhenFinished: false, crossFadeDuration: 0.12, timeScale: 1.35 });
+      this.rebobinar(0.12);
+    },
+    /* animation-mixer reutiliza la misma acción de three.js: si ya terminó una vez
+       (la del impacto) o se apagó al fundirse, no vuelve a sonar y el modelo se queda
+       en su pose de reposo (en T). Aquí se rebobina y se vuelve a fundir. */
+    rebobinar: function (fundido) {
+      const am = this.cuerpo.components['animation-mixer'];
+      if (!am || !am.activeActions) return;
+      am.activeActions.forEach((a) => { a.reset(); a.fadeIn(fundido); a.play(); });
     },
     ponerSigno: function (signo) {
       if (signo === this.signo) return;
@@ -424,7 +433,9 @@
       const clave = nombre + '@' + ritmo;
       if (!nombre || clave === this.animActual) return;
       this.animActual = clave;
+      const cambiaClip = (this.cuerpo.getAttribute('animation-mixer') || {}).clip !== nombre;
       this.cuerpo.setAttribute('animation-mixer', { clip: nombre, loop: 'repeat', crossFadeDuration: 0.3, timeScale: ritmo });
+      if (cambiaClip) this.rebobinar(0.3);
     },
 
     /* ── cambios de estado ── */

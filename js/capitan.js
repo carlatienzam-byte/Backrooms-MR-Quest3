@@ -20,7 +20,7 @@
        🎮 mandos → gatillo derecho
        🖱️ escritorio → clic o tecla F
      Hacen falta 6 IMPACTOS: con cada uno se tambalea (animación «Hit_Reaction»)
-     y se para un momento; sobre la cabeza se ven los impactos que le quedan.
+     y se para un momento. No se muestra cuántos le quedan: hay que descubrirlo.
      Al sexto, el capitán se convierte en un ramo de flores
      y reaparece a los 60 s en otro sitio.
    · Multiusuario: un solo casco (el de identificador menor que esté en el
@@ -320,8 +320,7 @@
       if (!desdeRed && window.RED) RED.emitir({ t: 'clark-golpe', n: this.impactos });
       if (this.impactos >= CLARK_CFG.vida) { this.vidaSpr.visible = false; return this.convertir(desdeRed); }
       sonar('impacto', 0.9);
-      this.pintarVida();
-      this.reaccionar();
+      this.reaccionar();   // sin marcador de vida: que no se sepa cuántos disparos faltan
     },
     reaccionar: function () {
       const cfg = CLARK_CFG, clip = this.buscarClip(cfg.animImpacto);

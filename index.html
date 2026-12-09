@@ -41,7 +41,7 @@
 ========================= */
 
 const spawnPoints = {
-  "#world_1": { x: 0, y: 0, z: 6.5, rotY: 90 },   // pasillo largo, mirando a lo largo de él (-X)
+  "#world_1": { x: -0.2, y: 0, z: 0, rotY: 180 },   // dentro de la salita, mirando a su puerta (+Z)
   "#world_2": { x: 0, y: 0, z: 0, rotY: 180 },
   "#world_3": { x: 0, y: 2, z: 5, rotY: 180 },
   "#world_4": { x: 0, y: 0, z: 0, rotY: 180 },
@@ -508,7 +508,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.querySelectorAll('[data-world]').forEach(w => w.setAttribute('visible', false));
       document.querySelector('#world_1').setAttribute('visible', true);
       const rig = document.querySelector('#playerRig');
-      if (rig) {   // aparición inicial: en el pasillo, mirando a lo largo de él
+      if (rig) {   // aparición inicial: en la salita, mirando a la puerta
         const p0 = spawnPoints['#world_1'];
         rig.object3D.position.set(p0.x, p0.y, p0.z);
         rig.setAttribute('rotation', `0 ${p0.rotY} 0`);
@@ -608,7 +608,7 @@ document.addEventListener('DOMContentLoaded', () => {
          xr-mode-ui="XRMode: xr">
 
   <!-- 🎮 PLAYER -->
-  <a-entity id="playerRig" colision-malla position="0 0 6.5" rotation="0 90 0"
+  <a-entity id="playerRig" colision-malla position="-0.2 0 0" rotation="0 180 0"
             movement-controls="speed: 0.3; fly: false">
 
     <a-entity id="camara" camera look-controls position="0 1.6 0"

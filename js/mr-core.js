@@ -222,7 +222,7 @@
       aula.object3D.updateMatrixWorld(true);
     }
     if (MR.ventana) MR.ponerVentana();
-    umbral.prevAula = null;
+    umbral.armadoAula = false;
     escena().emit('portal-colocado');
   };
 
@@ -265,7 +265,7 @@
     // la música del World 1 sale por la puerta (sonido posicional)
     const m = document.querySelector('#music_world1');
     if (m && m.components.sound) m.components.sound.playSound();
-    umbral.prevAula = null;
+    umbral.armadoAula = false;
     refrescarRayos();
     escena().emit('mundo-cambiado', { mundo: 'aula' });
   };
@@ -287,7 +287,7 @@
     MR.mundoActual = '#world_1';
     mostrarAula(false);
     if (typeof aislarMundos === 'function') aislarMundos('#world_1');
-    umbral.prevMundo = null;
+    umbral.armadoMundo = false;
     escena().emit('mundo-cambiado', { mundo: '#world_1' });
   };
 
@@ -298,7 +298,17 @@
       MR.estado = 'mundo';
       mostrarAula(false);
       if (typeof goWorld === 'function') goWorld('#world_1');
-      umbral.prevMundo = null;
+      // aparece 60 cm DENTRO del hub (no plantado en el umbral de la puerta)
+      const sp = spawnPoints['#world_1'], r = rigEl();
+      if (sp && r) {
+        const a = THREE.MathUtils.degToRad(sp.rotY);
+        r.object3D.position.x -= Math.sin(a) * 0.6;
+        r.object3D.position.z -= Math.cos(a) * 0.6;
+        r.object3D.updateMatrixWorld(true);
+      }
+      MR.reiniciarColisiones = true;
+      umbral.armadoMundo = false;
+      umbral.ultimo = performance.now();
     });
   };
 
@@ -318,44 +328,39 @@
   };
 
   /* ───────── detector de umbral (cruzar la puerta caminando) ───────── */
-  const umbral = MR._umbral = { prevAula: null, prevMundo: null, ultimo: 0 };
+  const umbral = MR._umbral = { armadoAula: false, armadoMundo: false, ultimo: 0 };
   const _inv = new M4(), _h = new V3();
   function localEnPuerta(pos, yaw, out) {
     _inv.compose(pos, new Q().setFromAxisAngle(EJE_Y, yaw), UNO).invert();
     return out.copy(MR.cabeza(_h)).applyMatrix4(_inv);
   }
-  /* "lado" de la puerta en que está la cabeza: +1 delante, -1 detrás.
-     Hay una franja muerta de ±5 cm para que el temblor de la cabeza no
-     dispare cruces falsos. Se cruza cuando el lado cambia dentro del marco. */
-  function lado(z, anterior) {
-    if (z > 0.05) return 1;
-    if (z < -0.05) return -1;
-    return anterior;
-  }
+  /* Cruce con MARGEN (antes bastaban ±5 cm y, al pararse justo pasada la puerta y
+     balancearse al mirar alrededor, te devolvía al aula y te volvía a meter):
+     · para ENTRAR hay que venir de delante de la puerta (a más de 25 cm) y pasarla 5 cm;
+     · para VOLVER hay que haberse adentrado en el hub (más de 45 cm) y cruzarla de vuelta. */
+  const ARMAR_ENTRAR = 0.25, ARMAR_VOLVER = 0.45, PASAR = 0.05;
   function tickUmbral(t) {
     const pausa = t - umbral.ultimo < 1200;          // pausa tras cada cruce
     const L = new V3();
     if (MR.estado === 'aula') {
       localEnPuerta(MR.portal.pos, MR.portal.yaw, L);
       const dentroMarco = Math.abs(L.x) < 0.6 && L.y > 0.4 && L.y < 2.6;
-      const nuevo = lado(L.z, umbral.prevAula);
-      if (!pausa && umbral.prevAula === 1 && nuevo === -1 && dentroMarco) {
-        umbral.ultimo = t; umbral.prevAula = null;
+      if (L.z > ARMAR_ENTRAR) umbral.armadoAula = true;
+      if (L.z < -PASAR && !dentroMarco) umbral.armadoAula = false;        // por detrás de la puerta, sin cruzarla
+      if (!pausa && umbral.armadoAula && L.z < -PASAR && dentroMarco) {
+        umbral.ultimo = t; umbral.armadoAula = false;
         MR.cruzarAMundo();
-        return;
       }
-      umbral.prevAula = nuevo;
     } else if (MR.estado === 'mundo' && MR.mundoActual === '#world_1') {
       const sp = spawnPoints['#world_1'];
       localEnPuerta(new V3(sp.x, sp.y, sp.z), THREE.MathUtils.degToRad(sp.rotY), L);
       const dentroMarco = Math.abs(L.x) < 0.6;
-      const nuevo = lado(L.z, umbral.prevMundo);
-      if (!pausa && umbral.prevMundo === -1 && nuevo === 1 && dentroMarco) {
-        umbral.ultimo = t; umbral.prevMundo = null;
+      if (L.z < -ARMAR_VOLVER) umbral.armadoMundo = true;
+      if (L.z > PASAR && !dentroMarco) umbral.armadoMundo = false;
+      if (!pausa && umbral.armadoMundo && L.z > PASAR && dentroMarco) {
+        umbral.ultimo = t; umbral.armadoMundo = false;
         MR.volverAlAula();
-        return;
       }
-      umbral.prevMundo = nuevo;
     }
   }
 

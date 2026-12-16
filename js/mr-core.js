@@ -743,6 +743,7 @@
       switch (nombre) {
         case 'aula': MR.volverAlAula(); break;
         case 'colocar': MR.colocarPortal(); break;
+        case 'entrar': if (MR.estado === 'aula') MR.entrarPorClic(); break;   // sin cruzar la puerta a pie
         case 'hub': MR.fundido(() => goWorld('#world_1')); break;
         case 'girar-izq': MR.girar(45); break;
         case 'girar-der': MR.girar(-45); break;
@@ -753,6 +754,7 @@
       const ver = (k, v) => { if (b[k] && b[k].object3D.visible !== v) b[k].object3D.visible = v; };
       ver('aula', e === 'mundo');
       ver('colocar', e === 'aula');
+      ver('entrar', e === 'aula');
       ver('hub', e !== 'aula' && MR.mundoActual !== '#world_1');
       ver('girar-izq', e !== 'aula');
       ver('girar-der', e !== 'aula');
